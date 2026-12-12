@@ -11,14 +11,12 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { normalizeEmail, trim } from '../../common/dto/transforms.js';
 import { Role } from '../../generated/prisma/client.js';
 
 // Admins can't sign up: they are only ever created by the seed script
 export const SIGN_UP_ROLES = [Role.CONSUMER, Role.PROFESSIONAL] as const;
 export type SignUpRole = (typeof SIGN_UP_ROLES)[number];
-
-const trim = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() : value;
 
 export class RegisterDto {
   @IsIn(SIGN_UP_ROLES, { message: 'role must be CONSUMER or PROFESSIONAL' })
@@ -29,10 +27,7 @@ export class RegisterDto {
   @Length(2, 100)
   fullName!: string;
 
-  // Stored lowercase, so "Juan@Mail.com" and "juan@mail.com" are one account
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
+  @Transform(normalizeEmail)
   @IsEmail()
   @MaxLength(150)
   email!: string;

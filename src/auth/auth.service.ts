@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import bcrypt from 'bcrypt';
 import { Prisma, Role } from '../generated/prisma/client.js';
@@ -10,13 +11,21 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { publicUserSelect, type PublicUser } from '../users/public-user.js';
 import { BCRYPT_ROUNDS, OTP_TTL_MINUTES } from './auth.constants.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { ResendOtpDto } from './dto/resend-otp.dto.js';
+import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { OtpService } from './otp.service.js';
 
 const EMAIL_TAKEN = 'An account with this email already exists.';
 const LICENSE_TAKEN = 'This license number is already registered.';
+const INVALID_CODE = 'Invalid or expired code. Request a new one.';
+// The same answer whether or not the email has an account that needs a code
+const RESEND_MESSAGE =
+  'If this email belongs to an account that still needs verification, we sent it a new code.';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
@@ -104,5 +113,70 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  async verifyEmail(dto: VerifyEmailDto): Promise<{ message: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true, emailVerifiedAt: true },
+    });
+    // An unknown email gets the same answer as a missing code
+    if (!user) throw new BadRequestException(INVALID_CODE);
+    if (user.emailVerifiedAt) {
+      throw new ConflictException(
+        'This email is already verified. You can log in.',
+      );
+    }
+
+    const result = await this.otp.verifyEmailCode(user.id, dto.code);
+    if (result.ok) return { message: 'Email verified. You can now log in.' };
+
+    switch (result.reason) {
+      case 'no-code':
+        throw new BadRequestException(INVALID_CODE);
+      case 'expired':
+        throw new BadRequestException(
+          'This code has expired. Request a new one.',
+        );
+      case 'too-many-attempts':
+        throw new BadRequestException(
+          'Too many wrong attempts for this code. Request a new one.',
+        );
+      case 'wrong-code':
+        throw new BadRequestException(
+          result.attemptsLeft > 0
+            ? `Wrong code. ${result.attemptsLeft} attempt(s) left.`
+            : 'Wrong code. No attempts left for this code; request a new one.',
+        );
+    }
+  }
+
+  async resendOtp(dto: ResendOtpDto): Promise<{ message: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true, email: true, emailVerifiedAt: true },
+    });
+
+    if (user && !user.emailVerifiedAt) {
+      try {
+        // Same pattern as register: if the email fails, the transaction
+        // rolls back and the previous code keeps working
+        await this.prisma.$transaction(
+          async (tx) => {
+            const code = await this.otp.createEmailCode(tx, user.id);
+            await this.mail.sendOtpEmail(user.email, code, OTP_TTL_MINUTES);
+          },
+          { timeout: 15_000 },
+        );
+      } catch (error) {
+        // Not passed to the caller: a 503 here would reveal that the account
+        // exists. MailService has already logged the cause.
+        this.logger.error(
+          `New code for user ${user.id} not sent: ${(error as Error).message}`,
+        );
+      }
+    }
+
+    return { message: RESEND_MESSAGE };
   }
 }
