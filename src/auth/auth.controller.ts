@@ -1,6 +1,16 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+} from '@nestjs/common';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
+import type { PublicUser } from '../users/public-user.js';
 import { AuthService } from './auth.service.js';
+import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
@@ -31,5 +41,19 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   resendOtp(@Body() dto: ResendOtpDto) {
     return this.auth.resendOtp(dto);
+  }
+
+  // POST /api/auth/login -> 200 with a Bearer token and the user
+  @Public()
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  login(@Body() dto: LoginDto) {
+    return this.auth.login(dto);
+  }
+
+  // GET /api/auth/me -> the logged-in user (needs a token: not @Public)
+  @Get('me')
+  me(@CurrentUser() user: PublicUser) {
+    return user;
   }
 }

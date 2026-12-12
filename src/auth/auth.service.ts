@@ -1,18 +1,23 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
-import { Prisma, Role } from '../generated/prisma/client.js';
+import { AccountStatus, Prisma, Role } from '../generated/prisma/client.js';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { publicUserSelect, type PublicUser } from '../users/public-user.js';
 import { BCRYPT_ROUNDS, OTP_TTL_MINUTES } from './auth.constants.js';
+import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
+import type { JwtPayload } from './jwt-payload.js';
 import { OtpService } from './otp.service.js';
 
 const EMAIL_TAKEN = 'An account with this email already exists.';
@@ -21,16 +26,84 @@ const INVALID_CODE = 'Invalid or expired code. Request a new one.';
 // The same answer whether or not the email has an account that needs a code
 const RESEND_MESSAGE =
   'If this email belongs to an account that still needs verification, we sent it a new code.';
+// One message for an unknown email and a wrong password, so login can't be
+// used to find out which emails have accounts
+const BAD_LOGIN = 'Invalid email or password.';
+
+export interface LoginResult {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: string;
+  user: PublicUser;
+}
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  // Compared against when the email is unknown, so that case takes as long
+  // as a wrong password and response time doesn't reveal which emails exist
+  private readonly dummyHash = bcrypt.hash('no-such-user', BCRYPT_ROUNDS);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
     private readonly mail: MailService,
+    private readonly jwt: JwtService,
   ) {}
+
+  async login(dto: LoginDto): Promise<LoginResult> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: {
+        id: true,
+        passwordHash: true,
+        role: true,
+        accountStatus: true,
+        emailVerifiedAt: true,
+      },
+    });
+    const passwordOk = await bcrypt.compare(
+      dto.password,
+      user?.passwordHash ?? (await this.dummyHash),
+    );
+    if (!user || !passwordOk) throw new UnauthorizedException(BAD_LOGIN);
+
+    // Checked only after the password, so these details are shown only to
+    // someone who already knows it
+    if (user.accountStatus !== AccountStatus.ACTIVE) {
+      throw new ForbiddenException(
+        `This account is ${user.accountStatus.toLowerCase()}.`,
+      );
+    }
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException(
+        'Verify your email before logging in. Use the 6-digit code we sent, or request a new one.',
+      );
+    }
+    // Admins must pass 2FA (handoff 3.1), which comes in the next step. Until
+    // then they get no token at all rather than one that skips 2FA.
+    if (user.role === Role.ADMIN) {
+      throw new ForbiddenException(
+        'Admin login needs two-factor authentication, which is not available yet.',
+      );
+    }
+
+    return this.issueAccessToken(user.id);
+  }
+
+  private async issueAccessToken(userId: number): Promise<LoginResult> {
+    const payload: JwtPayload = { sub: userId, typ: 'access' };
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: publicUserSelect,
+    });
+    return {
+      accessToken: await this.jwt.signAsync(payload),
+      tokenType: 'Bearer',
+      expiresIn: process.env.JWT_EXPIRES_IN ?? '24h',
+      user,
+    };
+  }
 
   async register(
     dto: RegisterDto,

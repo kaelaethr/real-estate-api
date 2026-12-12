@@ -54,6 +54,17 @@ describe('validateEnv', () => {
     }
   });
 
+  it('checks the format of JWT_EXPIRES_IN when set', () => {
+    for (const ok of ['24h', '30m', '7d', '3600s']) {
+      expect(() => validateEnv({ ...valid, JWT_EXPIRES_IN: ok })).not.toThrow();
+    }
+    for (const bad of ['24 hours', '1w', 'h24', '-1h']) {
+      expect(() => validateEnv({ ...valid, JWT_EXPIRES_IN: bad })).toThrow(
+        'JWT_EXPIRES_IN must be',
+      );
+    }
+  });
+
   it('never puts a secret value in the error message', () => {
     const secret = 'my-secret-value';
     try {

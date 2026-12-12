@@ -39,4 +39,12 @@ export function validateEnv(env: NodeJS.ProcessEnv = process.env): void {
       `TWO_FACTOR_ENCRYPTION_KEY must be 64 hex characters (32 bytes). ${GENERATE_HINT}`,
     );
   }
+
+  // Optional (default 24h), but a typo would otherwise only show up as a
+  // failed login
+  if (env.JWT_EXPIRES_IN && !/^\d+[smhd]$/.test(env.JWT_EXPIRES_IN)) {
+    throw new Error(
+      'JWT_EXPIRES_IN must be a number followed by s, m, h or d (for example 24h).',
+    );
+  }
 }

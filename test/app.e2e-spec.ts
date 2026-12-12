@@ -5,6 +5,7 @@ import { IsEmail } from 'class-validator';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { Public } from './../src/common/decorators/public.decorator.js';
 
 // A throwaway route, only in this test, to prove the global validation pipe works
 class EchoDto {
@@ -14,6 +15,7 @@ class EchoDto {
 
 @Controller('test-echo')
 class EchoController {
+  @Public()
   @Post()
   echo(@Body() body: EchoDto) {
     return body;
