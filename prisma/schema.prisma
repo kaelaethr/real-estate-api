@@ -1,5 +1,5 @@
-// Prisma schema para sa real estate listing API (10 ka tables, 3NF)
-// Ang CHECK constraints idugang sa migration SQL kay dili kini ma-express diri
+// KayaHomes database schema (Final): 20 tables in 3NF.
+// Rules Prisma can't express (CHECK constraints) are added to the migration SQL.
 
 generator client {
   provider     = "prisma-client"
@@ -11,7 +11,7 @@ datasource db {
   provider = "postgresql"
 }
 
-// ---------- Mga enum ----------
+// ---------- Enums (values fixed by the app's logic) ----------
 
 enum Role {
   CONSUMER
@@ -25,32 +25,16 @@ enum AccountStatus {
   DISABLED
 }
 
+// Used for professional profiles and for their uploaded documents
 enum VerificationStatus {
   PENDING
   VERIFIED
   REJECTED
 }
 
-enum ListingType {
-  SALE
-  RENT
-}
-
-enum PropertyType {
-  HOUSE
-  CONDO
-  APARTMENT
-  LOT
-}
-
-enum ListingStatus {
-  DRAFT
-  PENDING_REVIEW
-  ACTIVE
-  REJECTED
-  INACTIVE
-  SOLD
-  RENTED
+enum DocumentType {
+  PRC_ID
+  GOVERNMENT_ID
 }
 
 enum InquiryStatus {
@@ -60,23 +44,50 @@ enum InquiryStatus {
   CLOSED
 }
 
-// ---------- Mga account ----------
+enum ViewingStatus {
+  REQUESTED
+  CONFIRMED
+  DECLINED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum StrikeReason {
+  LATE_CANCEL
+  LAST_MINUTE_CANCEL
+  NO_SHOW
+  FAKE_LISTING
+  MISCONDUCT
+}
+
+// ---------- Accounts ----------
 
 model User {
-  id            Int           @id @default(autoincrement())
-  fullName      String        @map("full_name") @db.VarChar(100)
-  // gamay nga letra ang email sa dili pa i-save
-  email         String        @unique @db.VarChar(150)
-  // bcrypt hash; ayaw gyud i-return sa API
-  passwordHash  String        @map("password_hash") @db.VarChar(255)
-  role          Role          @default(CONSUMER)
-  accountStatus AccountStatus @default(ACTIVE) @map("account_status")
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id                 Int           @id @default(autoincrement())
+  fullName           String        @map("full_name") @db.VarChar(100)
+  email              String        @unique @db.VarChar(150)
+  passwordHash       String        @map("password_hash") @db.VarChar(255)
+  phone              String?       @db.VarChar(20) // required before booking a viewing (checked in the service)
+  role               Role          @default(CONSUMER)
+  accountStatus      AccountStatus @default(ACTIVE) @map("account_status")
+  emailVerifiedAt    DateTime?     @map("email_verified_at") @db.Timestamptz
+  bookingBannedUntil DateTime?     @map("booking_banned_until") @db.Timestamptz
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   professionalProfile ProfessionalProfile?
+  emailVerifications  EmailVerification[]
+  adminTwoFactor      AdminTwoFactor?
+  backupCodes         BackupCode[]
   favorites           Favorite[]
   inquiries           Inquiry[]
+  viewings            Viewing[]              @relation("ConsumerViewings")
+  cancelledViewings   Viewing[]              @relation("ViewingCanceller")
+  reviewedDocuments   VerificationDocument[] @relation("DocumentReviewer")
+  strikes             Strike[]               @relation("StrikeUser")
+  issuedStrikes       Strike[]               @relation("StrikeIssuer")
+  waivedStrikes       Strike[]               @relation("StrikeWaiver")
 
   @@map("users")
 }
@@ -84,22 +95,84 @@ model User {
 model ProfessionalProfile {
   id                 Int                @id @default(autoincrement())
   userId             Int                @unique @map("user_id")
+  licenseNumber      String             @unique @map("license_number") @db.VarChar(100)
   agencyName         String?            @map("agency_name") @db.VarChar(100)
   phone              String             @db.VarChar(20)
-  // PRC license o accreditation number nga susihon sa admin
-  licenseNumber      String?            @unique @map("license_number") @db.VarChar(100)
   verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
   rejectionReason    String?            @map("rejection_reason")
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  user       User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   properties Property[]
+  documents  VerificationDocument[]
 
   @@map("professional_profiles")
 }
 
-// ---------- Lokasyon (PSGC, read-only nga reference data) ----------
+// ---------- Verification ----------
+
+// Email OTP: only a hash of the 6-digit code is stored
+model EmailVerification {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  codeHash  String    @map("code_hash") @db.VarChar(255)
+  attempts  Int       @default(0) @db.SmallInt
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verifications")
+}
+
+// Admin 2FA (TOTP): enabledAt stays empty until the admin finishes setup
+model AdminTwoFactor {
+  userId          Int       @id @map("user_id")
+  secretEncrypted String    @map("secret_encrypted")
+  enabledAt       DateTime? @map("enabled_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_two_factor")
+}
+
+// One-time backup codes for admin 2FA, stored hashed
+model BackupCode {
+  id       Int       @id @default(autoincrement())
+  userId   Int       @map("user_id")
+  codeHash String    @map("code_hash") @db.VarChar(255)
+  usedAt   DateTime? @map("used_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("backup_codes")
+}
+
+// PRC ID and government ID uploaded by professionals, reviewed by an admin
+model VerificationDocument {
+  id              Int                @id @default(autoincrement())
+  professionalId  Int                @map("professional_id")
+  documentType    DocumentType       @map("document_type")
+  fileUrl         String             @map("file_url") @db.VarChar(300)
+  status          VerificationStatus @default(PENDING)
+  reviewedById    Int?               @map("reviewed_by")
+  reviewedAt      DateTime?          @map("reviewed_at") @db.Timestamptz
+  rejectionReason String?            @map("rejection_reason")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  professional ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  reviewedBy   User?               @relation("DocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([professionalId])
+  @@map("verification_documents")
+}
+
+// ---------- Locations (PSGC, read-only reference data) ----------
 
 model Region {
   id        Int        @id @default(autoincrement())
@@ -152,50 +225,104 @@ model Barangay {
   @@map("barangays")
 }
 
-// ---------- Mga listing ----------
+// ---------- Lookup tables (Ma'am's request) ----------
+
+// HOUSE, CONDO, APARTMENT, LOT; the flags drive the listing checklist
+model PropertyType {
+  id                Int     @id @default(autoincrement())
+  code              String  @unique @db.VarChar(30)
+  name              String  @db.VarChar(50)
+  requiresFloorArea Boolean @default(false) @map("requires_floor_area")
+  requiresLotArea   Boolean @default(false) @map("requires_lot_area")
+  requiresRooms     Boolean @default(false) @map("requires_rooms")
+  isActive          Boolean @default(true) @map("is_active") // inactive types can't be chosen for new listings
+
+  properties Property[]
+
+  @@map("property_types")
+}
+
+// SALE ("total") and RENT ("per month")
+model ListingType {
+  id        Int    @id @default(autoincrement())
+  code      String @unique @db.VarChar(30)
+  name      String @db.VarChar(50)
+  priceUnit String @map("price_unit") @db.VarChar(30)
+
+  allowedStatuses ListingTypeStatus[]
+
+  @@map("listing_types")
+}
+
+// DRAFT, PENDING_REVIEW, ACTIVE, ...; search shows only is_public = true
+model ListingStatus {
+  id       Int     @id @default(autoincrement())
+  code     String  @unique @db.VarChar(30)
+  name     String  @db.VarChar(50)
+  isPublic Boolean @default(false) @map("is_public")
+
+  allowedIn ListingTypeStatus[]
+
+  @@map("listing_statuses")
+}
+
+// Which statuses each listing type allows (SALE allows SOLD, RENT allows RENTED).
+// properties points here with a composite foreign key, so the database
+// rejects a RENT listing marked SOLD.
+model ListingTypeStatus {
+  listingTypeId   Int @map("listing_type_id")
+  listingStatusId Int @map("listing_status_id")
+
+  listingType   ListingType   @relation(fields: [listingTypeId], references: [id], onDelete: Restrict)
+  listingStatus ListingStatus @relation(fields: [listingStatusId], references: [id], onDelete: Restrict)
+  properties    Property[]
+
+  @@id([listingTypeId, listingStatusId])
+  @@map("listing_type_statuses")
+}
+
+// ---------- Listings ----------
 
 model Property {
-  id              Int           @id @default(autoincrement())
-  professionalId  Int           @map("professional_id")
-  barangayId      Int           @map("barangay_id")
-  title           String        @db.VarChar(100)
+  id              Int      @id @default(autoincrement())
+  professionalId  Int      @map("professional_id")
+  barangayId      Int      @map("barangay_id")
+  propertyTypeId  Int      @map("property_type_id")
+  listingTypeId   Int      @map("listing_type_id")
+  listingStatusId Int      @map("listing_status_id")
+  title           String   @db.VarChar(100)
   description     String
-  listingType     ListingType   @map("listing_type")
-  propertyType    PropertyType  @map("property_type")
-  // presyo sa pagbaligya, o binuwan nga abang kung RENT (PHP)
-  price           Decimal       @db.Decimal(14, 2)
-  floorArea       Decimal?      @map("floor_area") @db.Decimal(10, 2)
-  lotArea         Decimal?      @map("lot_area") @db.Decimal(10, 2)
-  bedrooms        Int?          @db.SmallInt
-  bathrooms       Int?          @db.SmallInt
-  addressLine     String?       @map("address_line") @db.VarChar(150)
-  // gitagana para sa map view sa umaabot
-  latitude        Decimal?      @db.Decimal(9, 6)
-  longitude       Decimal?      @db.Decimal(9, 6)
-  listingStatus   ListingStatus @default(DRAFT) @map("listing_status")
-  rejectionReason String?       @map("rejection_reason")
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  price           Decimal  @db.Decimal(14, 2)
+  floorArea       Decimal? @map("floor_area") @db.Decimal(10, 2)
+  lotArea         Decimal? @map("lot_area") @db.Decimal(10, 2)
+  bedrooms        Int?     @db.SmallInt
+  bathrooms       Int?     @db.SmallInt
+  addressLine     String?  @map("address_line") @db.VarChar(150)
+  latitude        Decimal? @db.Decimal(9, 6)
+  longitude       Decimal? @db.Decimal(9, 6)
+  rejectionReason String?  @map("rejection_reason")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  professional ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Restrict)
-  barangay     Barangay            @relation(fields: [barangayId], references: [id], onDelete: Restrict)
-  images       PropertyImage[]
-  favorites    Favorite[]
-  inquiries    Inquiry[]
+  professional  ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Restrict)
+  barangay      Barangay            @relation(fields: [barangayId], references: [id], onDelete: Restrict)
+  propertyType  PropertyType        @relation(fields: [propertyTypeId], references: [id], onDelete: Restrict)
+  typeAndStatus ListingTypeStatus   @relation(fields: [listingTypeId, listingStatusId], references: [listingTypeId, listingStatusId], onDelete: Restrict)
+  images        PropertyImage[]
+  favorites     Favorite[]
+  inquiries     Inquiry[]
+  viewings      Viewing[]
 
   @@index([professionalId])
   @@index([barangayId])
-  // para paspas ang search ug pagination
-  @@index([listingStatus, listingType, propertyType, price])
+  @@index([listingStatusId, listingTypeId, propertyTypeId, price])
   @@map("properties")
 }
 
 model PropertyImage {
   id           Int      @id @default(autoincrement())
   propertyId   Int      @map("property_id")
-  // URL ra ang i-save, dili ang file mismo
   imageUrl     String   @map("image_url") @db.VarChar(300)
-  // ang pinakagamay nga numero mao ang cover image
   displayOrder Int      @map("display_order")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
@@ -205,7 +332,7 @@ model PropertyImage {
   @@map("property_images")
 }
 
-// ---------- Mga aksyon sa consumer ----------
+// ---------- Consumer actions ----------
 
 model Favorite {
   userId     Int      @map("user_id")
@@ -215,7 +342,6 @@ model Favorite {
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
-  // composite key: dili ma-save ang parehas nga listing kaduha
   @@id([userId, propertyId])
   @@index([propertyId])
   @@map("favorites")
@@ -224,7 +350,6 @@ model Favorite {
 model Inquiry {
   id            Int           @id @default(autoincrement())
   userId        Int           @map("user_id")
-  // ang propesyonal makuha pinaagi sa property, dili na i-store diri
   propertyId    Int           @map("property_id")
   message       String
   inquiryStatus InquiryStatus @default(NEW) @map("inquiry_status")
@@ -237,4 +362,54 @@ model Inquiry {
   @@index([userId])
   @@index([propertyId, inquiryStatus])
   @@map("inquiries")
+}
+
+// Viewing appointments. The professional is reached through the property.
+model Viewing {
+  id                 Int           @id @default(autoincrement())
+  propertyId         Int           @map("property_id")
+  consumerId         Int           @map("consumer_id")
+  scheduledAt        DateTime      @map("scheduled_at") @db.Timestamptz
+  status             ViewingStatus @default(REQUESTED)
+  consumerNote       String?       @map("consumer_note")
+  confirmedAt        DateTime?     @map("confirmed_at") @db.Timestamptz
+  cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz
+  cancelledById      Int?          @map("cancelled_by")
+  cancellationReason String?       @map("cancellation_reason")
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  consumer    User     @relation("ConsumerViewings", fields: [consumerId], references: [id], onDelete: Restrict)
+  cancelledBy User?    @relation("ViewingCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  strikes     Strike[]
+
+  @@index([propertyId, scheduledAt])
+  @@index([consumerId, status])
+  @@map("viewings")
+}
+
+// Penalty points. Only unexpired, unwaived strikes count toward a ban.
+model Strike {
+  id            Int          @id @default(autoincrement())
+  userId        Int          @map("user_id")
+  viewingId     Int?         @map("viewing_id")
+  reason        StrikeReason
+  points        Int          @db.SmallInt // 1 or 2, enforced by a CHECK in the migration
+  issuedById    Int?         @map("issued_by") // empty = issued automatically by the system
+  issuedAt      DateTime     @default(now()) @map("issued_at") @db.Timestamptz
+  expiresAt     DateTime     @map("expires_at") @db.Timestamptz
+  waivedById    Int?         @map("waived_by")
+  waivedAt      DateTime?    @map("waived_at") @db.Timestamptz
+  waiveReason   String?      @map("waive_reason")
+  disputeReason String?      @map("dispute_reason") // consumer's side when disputing a no-show
+  disputedAt    DateTime?    @map("disputed_at") @db.Timestamptz
+
+  user     User     @relation("StrikeUser", fields: [userId], references: [id], onDelete: Restrict)
+  viewing  Viewing? @relation(fields: [viewingId], references: [id], onDelete: SetNull)
+  issuedBy User?    @relation("StrikeIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  waivedBy User?    @relation("StrikeWaiver", fields: [waivedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, expiresAt])
+  @@map("strikes")
 }
