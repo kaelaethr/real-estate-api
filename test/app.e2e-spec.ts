@@ -5,6 +5,7 @@ import { IsEmail } from 'class-validator';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { RateLimitGuard } from './../src/common/guards/rate-limit.guard.js';
 import { Public } from './../src/common/decorators/public.decorator.js';
 
 // A throwaway route, only in this test, to prove the global validation pipe works
@@ -29,7 +30,11 @@ describe('App setup (e2e)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
       controllers: [EchoController],
-    }).compile();
+    })
+      // Rate limits are tested on their own in auth-rate-limits.e2e-spec.ts
+      .overrideProvider(RateLimitGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     configureApp(app);

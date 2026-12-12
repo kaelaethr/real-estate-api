@@ -1,4 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { RATE_LIMITS } from '../common/rate-limits.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { TwoFactorStep } from '../common/decorators/two-factor-step.decorator.js';
 import type { PublicUser } from '../users/public-user.js';
@@ -26,6 +28,7 @@ export class TwoFactorController {
   // First login, step 2 -> switches 2FA on; returns the backup codes (shown
   // only this once) and the real access token
   @Post('enable')
+  @Throttle(RATE_LIMITS.twoFactorCode)
   @HttpCode(HttpStatus.OK)
   async enable(@CurrentUser() user: PublicUser, @Body() dto: TwoFactorCodeDto) {
     const backupCodes = await this.twoFactor.enable(user.id, dto.code);
@@ -39,6 +42,7 @@ export class TwoFactorController {
 
   // Every later login -> a 6-digit code or a backup code gives the real token
   @Post('verify')
+  @Throttle(RATE_LIMITS.twoFactorCode)
   @HttpCode(HttpStatus.OK)
   async verify(@CurrentUser() user: PublicUser, @Body() dto: TwoFactorCodeDto) {
     const result = await this.twoFactor.verify(user.id, dto.code);

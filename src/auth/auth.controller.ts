@@ -6,6 +6,8 @@ import {
   HttpStatus,
   Post,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { RATE_LIMITS } from '../common/rate-limits.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import type { PublicUser } from '../users/public-user.js';
@@ -30,6 +32,7 @@ export class AuthController {
   // POST /api/auth/verify-email -> 200 once the 6-digit code matches
   @Public()
   @Post('verify-email')
+  @Throttle(RATE_LIMITS.verifyEmail)
   @HttpCode(HttpStatus.OK) // nothing is created, so 200 rather than 201
   verifyEmail(@Body() dto: VerifyEmailDto) {
     return this.auth.verifyEmail(dto);
@@ -38,6 +41,7 @@ export class AuthController {
   // POST /api/auth/resend-otp -> always 200 with the same message
   @Public()
   @Post('resend-otp')
+  @Throttle(RATE_LIMITS.resendOtp)
   @HttpCode(HttpStatus.OK)
   resendOtp(@Body() dto: ResendOtpDto) {
     return this.auth.resendOtp(dto);
@@ -46,6 +50,7 @@ export class AuthController {
   // POST /api/auth/login -> 200 with a Bearer token and the user
   @Public()
   @Post('login')
+  @Throttle(RATE_LIMITS.login)
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);

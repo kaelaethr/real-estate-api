@@ -1,14 +1,18 @@
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { INestApplication, ServiceUnavailableException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { RateLimitGuard } from './../src/common/guards/rate-limit.guard.js';
 import { MailService } from './../src/mail/mail.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
 // Every test account uses this prefix, so cleanup can't touch real data
-const RUN = Date.now().toString(36);
+// Unique per test file and run: files run in parallel, and two of them
+// starting in the same millisecond must not share (and delete) accounts
+const RUN = randomUUID().slice(0, 8);
 const email = (name: string) => `e2e-${RUN}-${name}@example.test`;
 
 // Instead of emailing, remember every code sent. `failNext` makes the next
@@ -55,6 +59,9 @@ describe('Email OTP (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MailService)
       .useValue(fakeMail)
+      // Rate limits are tested on their own in auth-rate-limits.e2e-spec.ts
+      .overrideProvider(RateLimitGuard)
+      .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
