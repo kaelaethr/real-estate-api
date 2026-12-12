@@ -25,3 +25,6 @@ Thumbs.db
 
 # Editor settings (personal, not shared)
 .vscode/
+
+# Claude Code project notes (kept locally, not in the repo)
+CLAUDE.md
