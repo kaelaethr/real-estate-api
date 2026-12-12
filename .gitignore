@@ -22,3 +22,6 @@ src/generated/
 Thumbs.db
 *.log
 *.tsbuildinfo
+
+# Editor settings (personal, not shared)
+.vscode/
