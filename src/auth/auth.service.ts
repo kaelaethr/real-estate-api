@@ -12,13 +12,18 @@ import { AccountStatus, Prisma, Role } from '../generated/prisma/client.js';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { publicUserSelect, type PublicUser } from '../users/public-user.js';
-import { BCRYPT_ROUNDS, OTP_TTL_MINUTES } from './auth.constants.js';
+import {
+  BCRYPT_ROUNDS,
+  OTP_TTL_MINUTES,
+  TWO_FACTOR_TOKEN_TTL,
+} from './auth.constants.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import type { JwtPayload } from './jwt-payload.js';
 import { OtpService } from './otp.service.js';
+import { TwoFactorService } from './two-factor.service.js';
 
 const EMAIL_TAKEN = 'An account with this email already exists.';
 const LICENSE_TAKEN = 'This license number is already registered.';
@@ -30,11 +35,24 @@ const RESEND_MESSAGE =
 // used to find out which emails have accounts
 const BAD_LOGIN = 'Invalid email or password.';
 
+// The result of a finished login: the real access token
 export interface LoginResult {
+  requiresTwoFactor: false;
   accessToken: string;
   tokenType: 'Bearer';
   expiresIn: string;
   user: PublicUser;
+}
+
+// An admin's password was right: next comes the 2FA step
+export interface TwoFactorChallenge {
+  requiresTwoFactor: true;
+  // true on the first login: set up the authenticator app first
+  // (/2fa/setup then /2fa/enable); false: just send a code (/2fa/verify)
+  setupRequired: boolean;
+  twoFactorToken: string;
+  tokenType: 'Bearer';
+  expiresIn: string;
 }
 
 @Injectable()
@@ -49,9 +67,10 @@ export class AuthService {
     private readonly otp: OtpService,
     private readonly mail: MailService,
     private readonly jwt: JwtService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
-  async login(dto: LoginDto): Promise<LoginResult> {
+  async login(dto: LoginDto): Promise<LoginResult | TwoFactorChallenge> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
       select: {
@@ -80,24 +99,33 @@ export class AuthService {
         'Verify your email before logging in. Use the 6-digit code we sent, or request a new one.',
       );
     }
-    // Admins must pass 2FA (handoff 3.1), which comes in the next step. Until
-    // then they get no token at all rather than one that skips 2FA.
+    // Admins always need a second factor (handoff 3.1). The password only
+    // earns a 5-minute token that works on the /2fa routes and nowhere else.
     if (user.role === Role.ADMIN) {
-      throw new ForbiddenException(
-        'Admin login needs two-factor authentication, which is not available yet.',
-      );
+      const payload: JwtPayload = { sub: user.id, typ: '2fa' };
+      return {
+        requiresTwoFactor: true,
+        setupRequired: !(await this.twoFactor.isEnabled(user.id)),
+        twoFactorToken: await this.jwt.signAsync(payload, {
+          expiresIn: TWO_FACTOR_TOKEN_TTL,
+        }),
+        tokenType: 'Bearer',
+        expiresIn: TWO_FACTOR_TOKEN_TTL,
+      };
     }
 
     return this.issueAccessToken(user.id);
   }
 
-  private async issueAccessToken(userId: number): Promise<LoginResult> {
+  // Also used by the 2FA routes once an admin's code is accepted
+  async issueAccessToken(userId: number): Promise<LoginResult> {
     const payload: JwtPayload = { sub: userId, typ: 'access' };
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: publicUserSelect,
     });
     return {
+      requiresTwoFactor: false,
       accessToken: await this.jwt.signAsync(payload),
       tokenType: 'Bearer',
       expiresIn: process.env.JWT_EXPIRES_IN ?? '24h',

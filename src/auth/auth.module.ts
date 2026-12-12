@@ -8,6 +8,8 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JWT_ALGORITHM } from './jwt-payload.js';
 import { OtpService } from './otp.service.js';
+import { TwoFactorController } from './two-factor.controller.js';
+import { TwoFactorService } from './two-factor.service.js';
 
 @Module({
   imports: [
@@ -24,10 +26,11 @@ import { OtpService } from './otp.service.js';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, TwoFactorController],
   providers: [
     AuthService,
     OtpService,
+    TwoFactorService,
     // Global guards run in this order on every route in the app:
     // first "who are you?" (401), then "are you allowed?" (403)
     { provide: APP_GUARD, useClass: JwtAuthGuard },

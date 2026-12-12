@@ -11,11 +11,13 @@ import {
   JWT_ALGORITHM,
   type AuthenticatedRequest,
   type JwtPayload,
+  type TokenType,
 } from '../../auth/jwt-payload.js';
 import { AccountStatus } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { publicUserSelect } from '../../users/public-user.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
+import { TOKEN_TYPE_KEY } from '../decorators/two-factor-step.decorator.js';
 
 // Registered globally (APP_GUARD), so every route needs a valid login token
 // unless it is marked @Public(): default deny. A route someone forgets to
@@ -50,8 +52,15 @@ export class JwtAuthGuard implements CanActivate {
       // Expired, tampered with, or signed with another secret
       throw new UnauthorizedException('Invalid or expired access token.');
     }
-    // An admin's half-finished 2FA token must not open normal routes
-    if (payload.typ !== 'access') {
+    // Normal routes take only "access" tokens; @TwoFactorStep() routes take
+    // only "2fa" tokens. So an admin's half-finished login can't open normal
+    // routes, and a normal token can't be used to redo the 2FA step.
+    const requiredType =
+      this.reflector.getAllAndOverride<TokenType | undefined>(TOKEN_TYPE_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? 'access';
+    if (payload.typ !== requiredType) {
       throw new UnauthorizedException('Invalid or expired access token.');
     }
 

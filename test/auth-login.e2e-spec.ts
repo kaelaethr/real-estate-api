@@ -161,15 +161,19 @@ describe('Login, JWT and guards (e2e)', () => {
       expect(res.body.message).toBe('This account is suspended.');
     });
 
-    it("doesn't give admins a token yet (2FA comes in the next step)", async () => {
-      // A test admin (the seeded admin's password isn't known here): even
-      // with the right password, an admin gets 403 and no token
+    it('never gives an admin an access token from the password alone', async () => {
+      // A test admin (the seeded admin's password isn't known here). The
+      // full 2FA flow is tested in auth-two-factor.e2e-spec.ts.
       await createAccount('admin-check');
       await prisma.user.update({
         where: { email: email('admin-check') },
         data: { role: 'ADMIN' },
       });
-      const res = await login('admin-check').expect(403);
+      const res = await login('admin-check').expect(200);
+      expect(res.body).toMatchObject({
+        requiresTwoFactor: true,
+        setupRequired: true,
+      });
       expect(res.body.accessToken).toBeUndefined();
     });
 
