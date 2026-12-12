@@ -18,14 +18,25 @@
 | Midterm (design document + defense) | Done |
 | Instructor's new requirements interpreted and decided | Done (section 3) |
 | Final ERD (20 tables) | Done, `KayaHomes_ERD_Final.drawio` |
-| New `prisma/schema.prisma` | Written and validated with Prisma's validator; **check that it's committed to the repo** |
-| First migration + CHECK constraints | Steps written (section 5); **not confirmed as run** |
-| Seed data (lookup tables, PSGC locations, first admin) | Not started |
-| Authentication and everything after it | **Not started in this planning chat.** Check the repo in case work happened elsewhere. |
+| **Phase 1: Database** (schema, first migration with CHECK constraints, seed, PrismaService) | **Done, merged into `main`** (PR #1) |
+| **Phase 2: Auth** (register, email OTP, login/JWT, guards and roles, admin 2FA with backup codes, rate limits, tests) | **Done on `feature/phase-2-auth`, not merged yet.** 50 unit tests and 82 end-to-end tests pass |
+| **Phase 3: Properties** | **Next.** Start after Phase 2 is merged |
+| Phases 4–6 | Not started |
 | Final document | Not started; the Final instructions PDF hasn't been seen yet |
 | Final deadline | Not announced yet |
 
-**First thing to do:** open the repo and check what's actually there: `prisma/schema.prisma`, `prisma/migrations/`, and any code under `src/`.
+**First thing to do:** check that `feature/phase-2-auth` has been merged into `main`, then start Phase 3 (section 6) on a new feature branch.
+
+### 1.1 Known limitations (to mention at the Q&A)
+
+From Phase 2 (auth):
+- **2FA replay protection is kept in memory.** A 2FA code that was already used is refused, but that memory resets when the server restarts and isn't shared between several server instances. We chose this over a new database column.
+- **Rate-limit counters are kept in memory** too, with the same restart and single-server limits.
+- **Per-IP limits can be bypassed** by an attacker with many IP addresses. The admin 2FA routes are the exception: they count per admin account.
+- **Sign-up has only the general limit** (100 requests a minute per IP), with no stricter limit of its own.
+- **Sign-up's 409 reveals whether an email is already registered.**
+- **The password rule is a stand-in:** at least 8 characters, at most 72 bytes (bcrypt's limit).
+- **The real client IP behind Render's proxy** (`trust proxy` is set in production) still has to be checked after the Phase 6 deployment.
 
 ---
 
