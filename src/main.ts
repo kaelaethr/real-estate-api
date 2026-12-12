@@ -3,11 +3,13 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
+import { configureApp } from './app.setup.js';
+import { validateEnv } from './config/env.js';
 
 async function bootstrap() {
+  validateEnv();
   const app = await NestFactory.create(AppModule);
-  // Lets onModuleDestroy hooks run on SIGTERM/SIGINT (e.g. to close the DB pool)
-  app.enableShutdownHooks();
+  configureApp(app);
   await app.listen(process.env.PORT ?? 3000);
 }
 await bootstrap();
