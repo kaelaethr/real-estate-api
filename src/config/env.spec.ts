@@ -23,6 +23,23 @@ describe('validateEnv', () => {
     );
   });
 
+  it('requires the email settings only in production', () => {
+    expect(() =>
+      validateEnv({ ...valid, NODE_ENV: 'development' }),
+    ).not.toThrow();
+    expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(
+      'Missing environment variables: RESEND_API_KEY, EMAIL_FROM',
+    );
+    expect(() =>
+      validateEnv({
+        ...valid,
+        NODE_ENV: 'production',
+        RESEND_API_KEY: 're_x',
+        EMAIL_FROM: 'KayaHomes <no-reply@example.com>',
+      }),
+    ).not.toThrow();
+  });
+
   it('rejects a short JWT secret', () => {
     expect(() => validateEnv({ ...valid, JWT_SECRET: 'too-short' })).toThrow(
       'JWT_SECRET must be at least 32 characters',

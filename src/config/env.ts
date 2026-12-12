@@ -8,11 +8,18 @@ const REQUIRED = [
   'TWO_FACTOR_ENCRYPTION_KEY',
 ] as const;
 
+// In production, users can't sign up unless OTP emails really go out
+const REQUIRED_IN_PRODUCTION = ['RESEND_API_KEY', 'EMAIL_FROM'] as const;
+
 const GENERATE_HINT =
   "Generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"";
 
 export function validateEnv(env: NodeJS.ProcessEnv = process.env): void {
-  const missing = REQUIRED.filter((name) => !env[name]?.trim());
+  const required: readonly string[] =
+    env.NODE_ENV === 'production'
+      ? [...REQUIRED, ...REQUIRED_IN_PRODUCTION]
+      : REQUIRED;
+  const missing = required.filter((name) => !env[name]?.trim());
   if (missing.length > 0) {
     throw new Error(
       `Missing environment variables: ${missing.join(', ')}. See .env.example.`,
