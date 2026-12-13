@@ -5,6 +5,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { FavoritesModule } from './favorites/favorites.module.js';
+import { HealthModule } from './health/health.module.js';
 import { InquiriesModule } from './inquiries/inquiries.module.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { LookupsModule } from './lookups/lookups.module.js';
@@ -20,6 +21,7 @@ import { ViewingsModule } from './viewings/viewings.module.js';
 @Module({
   imports: [
     PrismaModule,
+    HealthModule,
     StorageModule,
     AuthModule,
     LookupsModule,

@@ -26,7 +26,20 @@ export function configureApp(app: INestApplication): void {
   // in X-Forwarded-For. Trusting that one hop gives rate limits each user's
   // own IP instead of the proxy's (which would make everyone share one
   // limit). Off elsewhere: without a proxy, a client could fake the header.
+  // TRUST_PROXY_HOPS (optional) changes the number of hops if the check in
+  // docs/deploy.md shows Render needs another value.
   if (process.env.NODE_ENV === 'production') {
-    app.getHttpAdapter().getInstance().set('trust proxy', 1);
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .set('trust proxy', trustProxyHops(process.env.TRUST_PROXY_HOPS));
   }
+}
+
+// A whole number from 0 to 5; anything else falls back to 1
+export function trustProxyHops(value: string | undefined): number {
+  const hops = Number(value);
+  return Number.isInteger(hops) && hops >= 0 && hops <= 5 && value?.trim()
+    ? hops
+    : 1;
 }

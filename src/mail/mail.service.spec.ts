@@ -19,7 +19,13 @@ describe('MailService', () => {
     vi.stubEnv('NODE_ENV', env.NODE_ENV);
     vi.stubEnv('RESEND_API_KEY', env.RESEND_API_KEY);
     vi.stubEnv('EMAIL_FROM', 'KayaHomes <no-reply@example.com>');
-    return new MailService();
+    const mail = new MailService();
+    // Also put the fake client on the service itself. The module mock above
+    // didn't always apply in full parallel runs; the real SDK then called
+    // Resend with the fake key and "sends the code" failed with a 503.
+    const client = mail as unknown as { resend: unknown };
+    if (client.resend) client.resend = { emails: { send } };
+    return mail;
   }
 
   beforeEach(() => {
