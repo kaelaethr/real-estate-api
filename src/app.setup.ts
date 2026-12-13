@@ -1,4 +1,5 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 
 // App-wide settings, shared by main.ts and the end-to-end tests so the tests
 // run against exactly the same configuration as the real server.
@@ -14,6 +15,9 @@ export function configureApp(app: INestApplication): void {
       transform: true, // give controllers real DTO instances with converted types
     }),
   );
+
+  // One error format for every error, including unexpected ones
+  app.useGlobalFilters(new AllExceptionsFilter());
 
   // Lets onModuleDestroy hooks run on SIGTERM/SIGINT (e.g. to close the DB pool)
   app.enableShutdownHooks();

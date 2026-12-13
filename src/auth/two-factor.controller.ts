@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { RATE_LIMITS } from '../common/rate-limits.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -11,6 +12,8 @@ import { TwoFactorService } from './two-factor.service.js';
 // Admin 2FA. Every route here needs the 5-minute "2fa" token from
 // POST /api/auth/login, sent as "Authorization: Bearer <twoFactorToken>".
 @TwoFactorStep()
+@ApiTags('Auth: admin 2FA')
+@ApiBearerAuth() // the 5-minute 2FA token from login
 @Controller('auth/2fa')
 export class TwoFactorController {
   constructor(

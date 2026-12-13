@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -18,6 +19,7 @@ import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 
 // Routes only; the rules live in AuthService
+@ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
@@ -57,6 +59,7 @@ export class AuthController {
   }
 
   // GET /api/auth/me -> the logged-in user (needs a token: not @Public)
+  @ApiBearerAuth()
   @Get('me')
   me(@CurrentUser() user: PublicUser) {
     return user;
