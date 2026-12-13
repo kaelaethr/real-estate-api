@@ -80,10 +80,15 @@ export class StorageService {
     );
   }
 
+  // invalidate: also clears the CDN's cached copy; without it a deleted
+  // listing photo kept loading from its public URL (seen in the live test)
   private async destroy(publicId: string, type: string): Promise<boolean> {
     try {
       this.ensureConfigured();
-      const { result } = await cloudinary.uploader.destroy(publicId, { type });
+      const { result } = await cloudinary.uploader.destroy(publicId, {
+        type,
+        invalidate: true,
+      });
       return result === 'ok' || result === 'not found';
     } catch (error) {
       this.logger.warn(`Could not delete ${publicId}: ${String(error)}`);
