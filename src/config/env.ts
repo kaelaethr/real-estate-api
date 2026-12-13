@@ -1,3 +1,5 @@
+import { parseOrigins } from './cors.js';
+
 // Checks the required environment variables once, at startup, so a missing or
 // malformed secret stops the app before it serves a single request.
 // Error messages name the variable but never print its value.
@@ -43,6 +45,9 @@ export function validateEnv(env: NodeJS.ProcessEnv = process.env): void {
       `TWO_FACTOR_ENCRYPTION_KEY must be 64 hex characters (32 bytes). ${GENERATE_HINT}`,
     );
   }
+
+  // Optional; a malformed origin would silently block the frontend
+  parseOrigins(env.FRONTEND_URL);
 
   // Optional (default 24h), but a typo would otherwise only show up as a
   // failed login
