@@ -9,7 +9,11 @@ const REQUIRED = [
 ] as const;
 
 // In production, users can't sign up unless OTP emails really go out
-const REQUIRED_IN_PRODUCTION = ['RESEND_API_KEY', 'EMAIL_FROM'] as const;
+const REQUIRED_IN_PRODUCTION = [
+  'RESEND_API_KEY',
+  'EMAIL_FROM',
+  'CLOUDINARY_URL',
+] as const;
 
 const GENERATE_HINT =
   "Generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"";
