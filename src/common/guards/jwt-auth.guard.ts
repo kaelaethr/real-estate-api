@@ -1,7 +1,6 @@
 import {
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -13,8 +12,8 @@ import {
   type JwtPayload,
   type TokenType,
 } from '../../auth/jwt-payload.js';
-import { AccountStatus } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { ensureActiveAccount } from '../../users/account-status.js';
 import { publicUserSelect } from '../../users/public-user.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import { TOKEN_TYPE_KEY } from '../decorators/two-factor-step.decorator.js';
@@ -66,20 +65,23 @@ export class JwtAuthGuard implements CanActivate {
 
     // Reload the user on every request, so a suspension or deletion takes
     // effect at once instead of when the token expires
-    const user = await this.prisma.user.findUnique({
+    const found = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: publicUserSelect,
+      select: { ...publicUserSelect, suspendedUntil: true },
     });
-    if (!user) {
+    if (!found) {
       throw new UnauthorizedException('Invalid or expired access token.');
     }
-    if (user.accountStatus !== AccountStatus.ACTIVE) {
-      throw new ForbiddenException(
-        `This account is ${user.accountStatus.toLowerCase()}.`,
-      );
-    }
+    // 403 unless active; an automatic suspension whose 30 days are over is
+    // lifted here, on the user's first request after it ends
+    const { suspendedUntil, ...user } = found;
+    await ensureActiveAccount(this.prisma, {
+      id: user.id,
+      accountStatus: user.accountStatus,
+      suspendedUntil: suspendedUntil ?? null,
+    });
 
-    request.user = user;
+    request.user = { ...user, accountStatus: 'ACTIVE' };
     return true;
   }
 }

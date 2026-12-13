@@ -23,12 +23,12 @@ describe('validateEnv', () => {
     );
   });
 
-  it('requires the email settings only in production', () => {
+  it('requires the email and file storage settings only in production', () => {
     expect(() =>
       validateEnv({ ...valid, NODE_ENV: 'development' }),
     ).not.toThrow();
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(
-      'Missing environment variables: RESEND_API_KEY, EMAIL_FROM',
+      'Missing environment variables: RESEND_API_KEY, EMAIL_FROM, CLOUDINARY_URL',
     );
     expect(() =>
       validateEnv({
@@ -36,6 +36,7 @@ describe('validateEnv', () => {
         NODE_ENV: 'production',
         RESEND_API_KEY: 're_x',
         EMAIL_FROM: 'KayaHomes <no-reply@example.com>',
+        CLOUDINARY_URL: 'cloudinary://key:secret@cloud',
       }),
     ).not.toThrow();
   });

@@ -64,17 +64,23 @@ enum StrikeReason {
 // ---------- Accounts ----------
 
 model User {
-  id                 Int           @id @default(autoincrement())
-  fullName           String        @map("full_name") @db.VarChar(100)
-  email              String        @unique @db.VarChar(150)
-  passwordHash       String        @map("password_hash") @db.VarChar(255)
-  phone              String?       @db.VarChar(20) // required before booking a viewing (checked in the service)
-  role               Role          @default(CONSUMER)
-  accountStatus      AccountStatus @default(ACTIVE) @map("account_status")
-  emailVerifiedAt    DateTime?     @map("email_verified_at") @db.Timestamptz
-  bookingBannedUntil DateTime?     @map("booking_banned_until") @db.Timestamptz
-  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id                       Int           @id @default(autoincrement())
+  fullName                 String        @map("full_name") @db.VarChar(100)
+  email                    String        @unique @db.VarChar(150)
+  passwordHash             String        @map("password_hash") @db.VarChar(255)
+  phone                    String?       @db.VarChar(20) // required before booking a viewing (checked in the service)
+  role                     Role          @default(CONSUMER)
+  accountStatus            AccountStatus @default(ACTIVE) @map("account_status")
+  emailVerifiedAt          DateTime?     @map("email_verified_at") @db.Timestamptz
+  bookingBannedUntil       DateTime?     @map("booking_banned_until") @db.Timestamptz
+  // Set for the automatic 30-day suspension (5 strike points); empty while
+  // SUSPENDED means an admin suspended the account until they lift it
+  suspendedUntil           DateTime?     @map("suspended_until") @db.Timestamptz
+  // Who last changed account_status by hand, and when (admin record)
+  accountStatusChangedById Int?          @map("account_status_changed_by")
+  accountStatusChangedAt   DateTime?     @map("account_status_changed_at") @db.Timestamptz
+  createdAt                DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   professionalProfile ProfessionalProfile?
   emailVerifications  EmailVerification[]
@@ -89,6 +95,11 @@ model User {
   issuedStrikes       Strike[]               @relation("StrikeIssuer")
   waivedStrikes       Strike[]               @relation("StrikeWaiver")
 
+  accountStatusChangedBy User?                 @relation("AccountStatusChanger", fields: [accountStatusChangedById], references: [id], onDelete: SetNull)
+  changedAccounts        User[]                @relation("AccountStatusChanger")
+  reviewedProfessionals  ProfessionalProfile[] @relation("ProfessionalReviewer")
+  reviewedProperties     Property[]            @relation("PropertyReviewer")
+
   @@map("users")
 }
 
@@ -100,10 +111,13 @@ model ProfessionalProfile {
   phone              String             @db.VarChar(20)
   verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
   rejectionReason    String?            @map("rejection_reason")
+  reviewedById       Int?               @map("reviewed_by") // admin who made the last verification decision
+  reviewedAt         DateTime?          @map("reviewed_at") @db.Timestamptz
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   user       User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reviewedBy User?                  @relation("ProfessionalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   properties Property[]
   documents  VerificationDocument[]
 
@@ -158,7 +172,8 @@ model VerificationDocument {
   id              Int                @id @default(autoincrement())
   professionalId  Int                @map("professional_id")
   documentType    DocumentType       @map("document_type")
-  fileUrl         String             @map("file_url") @db.VarChar(300)
+  fileUrl         String?            @map("file_url") @db.VarChar(300) // emptied when the file is deleted
+  fileDeletedAt   DateTime?          @map("file_deleted_at") @db.Timestamptz // retention rule (RA 10173)
   status          VerificationStatus @default(PENDING)
   reviewedById    Int?               @map("reviewed_by")
   reviewedAt      DateTime?          @map("reviewed_at") @db.Timestamptz
@@ -284,27 +299,30 @@ model ListingTypeStatus {
 // ---------- Listings ----------
 
 model Property {
-  id              Int      @id @default(autoincrement())
-  professionalId  Int      @map("professional_id")
-  barangayId      Int      @map("barangay_id")
-  propertyTypeId  Int      @map("property_type_id")
-  listingTypeId   Int      @map("listing_type_id")
-  listingStatusId Int      @map("listing_status_id")
-  title           String   @db.VarChar(100)
+  id              Int       @id @default(autoincrement())
+  professionalId  Int       @map("professional_id")
+  barangayId      Int       @map("barangay_id")
+  propertyTypeId  Int       @map("property_type_id")
+  listingTypeId   Int       @map("listing_type_id")
+  listingStatusId Int       @map("listing_status_id")
+  title           String    @db.VarChar(100)
   description     String
-  price           Decimal  @db.Decimal(14, 2)
-  floorArea       Decimal? @map("floor_area") @db.Decimal(10, 2)
-  lotArea         Decimal? @map("lot_area") @db.Decimal(10, 2)
-  bedrooms        Int?     @db.SmallInt
-  bathrooms       Int?     @db.SmallInt
-  addressLine     String?  @map("address_line") @db.VarChar(150)
-  latitude        Decimal? @db.Decimal(9, 6)
-  longitude       Decimal? @db.Decimal(9, 6)
-  rejectionReason String?  @map("rejection_reason")
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  price           Decimal   @db.Decimal(14, 2)
+  floorArea       Decimal?  @map("floor_area") @db.Decimal(10, 2)
+  lotArea         Decimal?  @map("lot_area") @db.Decimal(10, 2)
+  bedrooms        Int?      @db.SmallInt
+  bathrooms       Int?      @db.SmallInt
+  addressLine     String?   @map("address_line") @db.VarChar(150)
+  latitude        Decimal?  @db.Decimal(9, 6)
+  longitude       Decimal?  @db.Decimal(9, 6)
+  rejectionReason String?   @map("rejection_reason")
+  reviewedById    Int?      @map("reviewed_by") // admin who approved or rejected it last
+  reviewedAt      DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   professional  ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Restrict)
+  reviewedBy    User?               @relation("PropertyReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   barangay      Barangay            @relation(fields: [barangayId], references: [id], onDelete: Restrict)
   propertyType  PropertyType        @relation(fields: [propertyTypeId], references: [id], onDelete: Restrict)
   typeAndStatus ListingTypeStatus   @relation(fields: [listingTypeId, listingStatusId], references: [listingTypeId, listingStatusId], onDelete: Restrict)
@@ -393,7 +411,7 @@ model Viewing {
 model Strike {
   id            Int          @id @default(autoincrement())
   userId        Int          @map("user_id")
-  viewingId     Int?         @map("viewing_id")
+  viewingId     Int?         @unique @map("viewing_id") // a viewing causes at most one strike (NULLs don't clash)
   reason        StrikeReason
   points        Int          @db.SmallInt // 1 or 2, enforced by a CHECK in the migration
   issuedById    Int?         @map("issued_by") // empty = issued automatically by the system

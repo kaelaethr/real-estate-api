@@ -15,7 +15,12 @@ const ACTIVE_USER = { id: 7, role: 'CONSUMER', accountStatus: 'ACTIVE' };
 describe('JwtAuthGuard', () => {
   let reflector: Reflector;
   let jwt: { verifyAsync: ReturnType<typeof vi.fn> };
-  let prisma: { user: { findUnique: ReturnType<typeof vi.fn> } };
+  let prisma: {
+    user: {
+      findUnique: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
+    };
+  };
   let guard: JwtAuthGuard;
   let request: { headers: { authorization?: string }; user?: unknown };
   let routeMetadata: Record<string, unknown>;
@@ -33,7 +38,12 @@ describe('JwtAuthGuard', () => {
       (key) => routeMetadata[key as string],
     );
     jwt = { verifyAsync: vi.fn().mockResolvedValue({ sub: 7, typ: 'access' }) };
-    prisma = { user: { findUnique: vi.fn().mockResolvedValue(ACTIVE_USER) } };
+    prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue(ACTIVE_USER),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
     guard = new JwtAuthGuard(
       reflector,
       jwt as unknown as JwtService,
@@ -51,7 +61,7 @@ describe('JwtAuthGuard', () => {
 
   it('accepts a valid access token and puts the reloaded user on the request', async () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(request.user).toBe(ACTIVE_USER);
+    expect(request.user).toEqual(ACTIVE_USER);
     // Only HS256 is accepted, whatever the token's header claims
     expect(jwt.verifyAsync).toHaveBeenCalledWith('good.token.here', {
       algorithms: ['HS256'],
@@ -116,4 +126,32 @@ describe('JwtAuthGuard', () => {
       expect(request.user).toBeUndefined();
     },
   );
+
+  it('answers 403 during an automatic suspension, with its end date', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      ...ACTIVE_USER,
+      accountStatus: 'SUSPENDED',
+      suspendedUntil: new Date(Date.now() + 86_400_000),
+    });
+    await expect(guard.canActivate(context)).rejects.toThrow(/suspended until/);
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('lets the user back in once an automatic suspension has ended', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      ...ACTIVE_USER,
+      accountStatus: 'SUSPENDED',
+      suspendedUntil: new Date(Date.now() - 1000),
+    });
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.user).toMatchObject({ id: 7, accountStatus: 'ACTIVE' });
+    // Lifted in the database too, only if still suspended (an admin's
+    // change made meanwhile wins)
+    expect(prisma.user.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: 7, accountStatus: 'SUSPENDED' }),
+        data: { accountStatus: 'ACTIVE', suspendedUntil: null },
+      }),
+    );
+  });
 });

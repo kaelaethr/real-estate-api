@@ -8,7 +8,8 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
-import { AccountStatus, Prisma, Role } from '../generated/prisma/client.js';
+import { Prisma, Role } from '../generated/prisma/client.js';
+import { ensureActiveAccount } from '../users/account-status.js';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { publicUserSelect, type PublicUser } from '../users/public-user.js';
@@ -78,6 +79,7 @@ export class AuthService {
         passwordHash: true,
         role: true,
         accountStatus: true,
+        suspendedUntil: true,
         emailVerifiedAt: true,
       },
     });
@@ -89,11 +91,8 @@ export class AuthService {
 
     // Checked only after the password, so these details are shown only to
     // someone who already knows it
-    if (user.accountStatus !== AccountStatus.ACTIVE) {
-      throw new ForbiddenException(
-        `This account is ${user.accountStatus.toLowerCase()}.`,
-      );
-    }
+    // (an automatic suspension whose 30 days are over is lifted here)
+    await ensureActiveAccount(this.prisma, user);
     if (!user.emailVerifiedAt) {
       throw new ForbiddenException(
         'Verify your email before logging in. Use the 6-digit code we sent, or request a new one.',

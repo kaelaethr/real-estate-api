@@ -19,15 +19,28 @@
 | Instructor's new requirements interpreted and decided | Done (section 3) |
 | Final ERD (20 tables) | Done, `KayaHomes_ERD_Final.drawio` |
 | **Phase 1: Database** (schema, first migration with CHECK constraints, seed, PrismaService) | **Done, merged into `main`** (PR #1) |
-| **Phase 2: Auth** (register, email OTP, login/JWT, guards and roles, admin 2FA with backup codes, rate limits, tests) | **Done on `feature/phase-2-auth`, not merged yet.** 50 unit tests and 82 end-to-end tests pass |
-| **Phase 3: Properties** | **Next.** Start after Phase 2 is merged |
-| Phases 4–6 | Not started |
+| **Phase 2: Auth** (register, email OTP, login/JWT, guards and roles, admin 2FA with backup codes, rate limits, tests) | **Done, merged into `main`** (PR #2) |
+| **Phases 3–6** (properties, admin, consumer features, exception filter, Swagger) | **Done on `feature/phase-3-to-6`, reviewed and fixed, not merged yet.** 68 unit tests and 120 end-to-end tests pass |
+| Phase 6 leftovers: Postman collection, deployment to Render + Neon | Not started |
 | Final document | Not started; the Final instructions PDF hasn't been seen yet |
 | Final deadline | Not announced yet |
 
-**First thing to do:** check that `feature/phase-2-auth` has been merged into `main`, then start Phase 3 (section 6) on a new feature branch.
+**First thing to do:** check that `feature/phase-3-to-6` has been merged into `main`, run `npx prisma migrate deploy` (a second migration, `review_fixes`, was added), then do the Postman collection and the deployment. File uploads need `CLOUDINARY_URL` in `.env`.
 
 ### 1.1 Known limitations (to mention at the Q&A)
+
+From Phases 3–6:
+- **Rate limits, 2FA replay protection and the daily job run inside one server.** With several servers, each would keep its own counters and run the job (the job is safe to run twice).
+- **The daily job runs at 3:00 AM Philippine time.** Between runs, a viewing whose 48-hour window has closed stays CONFIRMED (it can't be marked any more), and a suspended professional's listings stay hidden until their next login or the next run, even if the 30 days are over.
+- **A consumer can't report a professional's no-show.** Professionals only get strikes for their own late cancellations and from admins (FAKE_LISTING, MISCONDUCT).
+- **The 3-point warning is shown, not sent:** it appears in `GET /api/strikes/mine` and in the admin's response, but nobody is emailed.
+- **A professional suspended by an admin stays suspended** until an admin lifts it (no end date). Only the automatic 5-point suspension ends by itself after 30 days.
+- **ID document files are deleted 30 days after the admin's final decision**, but the download link an admin opened earlier works for its 5 minutes, and Cloudinary may keep its own backups.
+- **Photos can't be reordered**, and deleting one leaves a gap in the display order.
+- **Search matches words in the title only.** Uploads are limited to 5 MB, and 20 photos a listing.
+- **The partial unique index on open viewings is written by hand in the migration SQL** (Prisma can't express it). Prisma's drift check doesn't try to drop it, but future migrations must keep it.
+- **Swagger request schemas come from the `nest build` plugin:** they appear with `npm run start:dev` and the built server, but not in the Vitest runs.
+- **One older unit test (`mail.service.spec.ts`, "sends the code through Resend") failed now and then** in full runs and passed on every rerun; the cause wasn't found.
 
 From Phase 2 (auth):
 - **2FA replay protection is kept in memory.** A 2FA code that was already used is refused, but that memory resets when the server restarts and isn't shared between several server instances. We chose this over a new database column.
@@ -37,6 +50,41 @@ From Phase 2 (auth):
 - **Sign-up's 409 reveals whether an email is already registered.**
 - **The password rule is a stand-in:** at least 8 characters, at most 72 bytes (bcrypt's limit).
 - **The real client IP behind Render's proxy** (`trust proxy` is set in production) still has to be checked after the Phase 6 deployment.
+
+### 1.2 Rules decided during the build and the code review (December 13)
+
+These add to or change sections 3 and 7. The ones marked *(team)* were decided by Kael after the review; the others are the simplest option, picked during the build.
+
+**Listings**
+- A professional edits a listing only in DRAFT, REJECTED or INACTIVE. To change an ACTIVE listing: mark it INACTIVE, edit it, submit it again. Only drafts can be deleted.
+- A listing is public (search, detail page, favorites, inquiries, bookings) only while it is ACTIVE **and** its professional is VERIFIED and their account is ACTIVE. A suspended or no-longer-verified professional's listings disappear at once.
+- *(team)* Closing a listing (SOLD, RENTED, INACTIVE) declines its REQUESTED viewings, with no points. It is refused (409) while CONFIRMED viewings are still ahead; the professional cancels those first, under the normal policy.
+
+**Viewings and the cancellation policy (section 3.3)**
+- A viewing time must include its time zone (e.g. `2027-01-15T14:00:00+08:00`), and can be booked at most 90 days ahead.
+- *(team)* Cancelling a REQUESTED viewing (never confirmed) is always free. The policy windows apply only to CONFIRMED viewings. A consumer can also cancel an unanswered request after its time, so it doesn't block a new booking.
+- The grace hour never covers a last-minute cancellation (less than 2 hours before). This only matters for professionals, who can confirm late.
+- A professional cancels only a CONFIRMED viewing; a request is declined instead.
+- No-show and completed can only be set within 48 hours after the viewing. After that, the daily job marks it COMPLETED.
+- Every status change only applies if the status hasn't moved meanwhile, so a double-click can't give two strikes. The database also allows at most one strike per viewing and one open viewing per consumer and listing.
+
+**Strikes (section 3.4, decision 7)**
+- *(team)* 5 active points suspend a professional for 30 days (`users.suspended_until`). The account is let back in automatically once the date passes, at login, on the next request, or by the daily job.
+- *(team)* `GET /api/strikes/mine` returns the user's standing: active points, the consequence (the 3-point warning included), a message, and any ban or suspension end date. It doesn't show which admin issued or waived a strike.
+- 7 points also set the professional's verification to REJECTED, with the reason.
+- Waiving a strike lifts a consumer's booking ban once they drop below 3 points.
+- Only no-show strikes can be disputed, once, by their owner.
+- A professional's no-show response doesn't include the consumer's points.
+
+**Admin record and privacy (sections 3.1 and Phase 5)**
+- *(team)* Every admin decision records who made it and when: documents and professional verification (`reviewed_by`, `reviewed_at`), listing approve/reject (`properties.reviewed_by`, `reviewed_at`), account status changes (`users.account_status_changed_by`, `account_status_changed_at`), strikes (`issued_by`, `waived_by`). Opening an ID document is logged.
+- *(team)* **Retention rule (RA 10173):** ID document files are deleted 30 days after the admin's final decision on the professional (VERIFIED or REJECTED), by a daily job (3:00 AM Philippine time). The database row stays as the record of the review, with `file_deleted_at`; opening it answers 410. If saving a new upload fails, its file is deleted at once.
+- *(team)* Inquiries show the consumer's email to the professional, so they can reply. Phone numbers stay hidden until a viewing is confirmed.
+- An admin's suspension has no end date; setting an account's status by hand clears any automatic end date.
+
+**API**
+- Ids in the URL must be whole numbers from 1 to 2,147,483,647 (400 otherwise).
+- Errors have one shape: `{ statusCode, error, message, path, timestamp }`, plus extra fields such as `problems` for the listing checklist.
 
 ---
 
@@ -145,6 +193,12 @@ The other status fields (role, account status, verification status, inquiry stat
 **Changed columns:**
 - `users`: + `phone`, `email_verified_at`, `booking_banned_until`
 - `properties`: the three enums were replaced by `property_type_id`, `listing_type_id`, `listing_status_id`
+
+**Added by the second migration (`review_fixes`, December 13), still 20 tables:**
+- `users`: + `suspended_until`, `account_status_changed_by`, `account_status_changed_at`
+- `professional_profiles` and `properties`: + `reviewed_by`, `reviewed_at`
+- `verification_documents`: `file_url` can be emptied, + `file_deleted_at` (a CHECK keeps one of the two filled)
+- `strikes.viewing_id` is unique (one strike per viewing); `viewings` has a partial unique index: one REQUESTED or CONFIRMED viewing per consumer and listing
 
 **Key design points to defend:**
 - `properties.professional_id` → `professional_profiles` (not users), so a consumer can never own a listing.
