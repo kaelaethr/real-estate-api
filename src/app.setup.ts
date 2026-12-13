@@ -1,11 +1,15 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
+import { corsOptions } from './config/cors.js';
 
 // App-wide settings, shared by main.ts and the end-to-end tests so the tests
 // run against exactly the same configuration as the real server.
 export function configureApp(app: INestApplication): void {
   // Every route lives under /api (e.g. POST /api/auth/login)
   app.setGlobalPrefix('api');
+
+  // Browsers: only the frontend's origins (FRONTEND_URL); any in development
+  app.enableCors(corsOptions());
 
   // Every request body is checked against its DTO before a controller sees it
   app.useGlobalPipes(

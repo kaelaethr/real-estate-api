@@ -1,11 +1,11 @@
 import { Logger } from '@nestjs/common';
+import { v2 as cloudinary } from 'cloudinary';
 import { StorageService } from './storage.service.js';
 
-// Replace the Cloudinary SDK with a fake so nothing leaves the machine
-const { destroy } = vi.hoisted(() => ({ destroy: vi.fn() }));
-vi.mock('cloudinary', () => ({
-  v2: { uploader: { destroy } },
-}));
+// The fake replaces destroy on the same SDK object the service uses, so
+// nothing leaves the machine. (A vi.mock('cloudinary') module mock didn't
+// always apply, and the real SDK then failed the delete.)
+let destroy: ReturnType<typeof vi.spyOn>;
 
 describe('StorageService deletes', () => {
   let storage: StorageService;
@@ -13,7 +13,9 @@ describe('StorageService deletes', () => {
   beforeEach(() => {
     vi.stubEnv('CLOUDINARY_URL', 'cloudinary://key:secret@test-cloud');
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    destroy.mockReset().mockResolvedValue({ result: 'ok' });
+    destroy = vi
+      .spyOn(cloudinary.uploader, 'destroy')
+      .mockResolvedValue({ result: 'ok' });
     storage = new StorageService();
   });
 

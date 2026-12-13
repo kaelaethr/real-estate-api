@@ -42,7 +42,6 @@ From Phases 3–6:
 - **The partial unique index on open viewings is written by hand in the migration SQL** (Prisma can't express it). Prisma's drift check doesn't try to drop it, but future migrations must keep it.
 - **Swagger request schemas come from the `nest build` plugin:** they appear with `npm run start:dev` and the built server, but not in the Vitest runs.
 - **The free Render plan sleeps after 15 minutes without traffic** (the next request takes about a minute), so the 3:00 AM job only runs if the service happens to be awake. See `docs/deploy.md`, "Known limits".
-- **CORS isn't configured** (`FRONTEND_URL` isn't read yet): Postman and Swagger work, but a browser frontend on another domain would be blocked.
 
 From Phase 2 (auth):
 - **2FA replay protection is kept in memory.** A 2FA code that was already used is refused, but that memory resets when the server restarts and isn't shared between several server instances. We chose this over a new database column.

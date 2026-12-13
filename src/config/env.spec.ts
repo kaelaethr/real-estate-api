@@ -66,6 +66,18 @@ describe('validateEnv', () => {
     }
   });
 
+  it('stops at startup on a malformed FRONTEND_URL', () => {
+    expect(() =>
+      validateEnv({ ...valid, FRONTEND_URL: 'kayahomes.example.com' }),
+    ).toThrow(/^FRONTEND_URL must be/);
+    expect(() =>
+      validateEnv({
+        ...valid,
+        FRONTEND_URL: 'https://a.example.com,http://localhost:5173',
+      }),
+    ).not.toThrow();
+  });
+
   it('never puts a secret value in the error message', () => {
     const secret = 'my-secret-value';
     try {

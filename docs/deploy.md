@@ -86,13 +86,13 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    | `RESEND_API_KEY` | Your Resend API key |
    | `EMAIL_FROM` | Sender, e.g. `KayaHomes <no-reply@your-domain>` (domain verified in Resend) |
    | `CLOUDINARY_URL` | Your Cloudinary URL (`cloudinary://...`), from Cloudinary → Settings → API Keys |
+   | `FRONTEND_URL` | *Optional until there is a frontend.* The website(s) whose browser code may call the API, e.g. `https://kayahomes.example.com`. Several: separate with commas. Scheme and host only, no path. Unset = no website may (Postman, curl and Swagger still work) |
    | `JWT_EXPIRES_IN` | *Optional.* Defaults to `24h` |
 
    Do **not** add these:
    - `PORT`: Render sets it itself, and the app reads it.
    - `ADMIN_EMAIL` / `ADMIN_PASSWORD`: only the seed uses them, and the seed runs on your laptop (step 4).
    - `TRUST_PROXY_HOPS`: only if the check in step 6 says so.
-   - `FRONTEND_URL`: the API doesn't read it yet (CORS isn't set up; see "Known limits").
 
    The app checks these at startup. If one is missing it stops and the log names it (never its value).
 
@@ -225,8 +225,6 @@ Files are in `docs/postman/`:
   also checked at each login and request. Document deletion waits until a night when the job runs.
 - **Render's free plan has no Shell and no pre-deploy command.** That's why migrations run in the
   build command and the seed runs from your laptop.
-- **CORS isn't configured** (`FRONTEND_URL` isn't read yet). Postman and Swagger work; a browser
-  frontend on another domain would be blocked until CORS is added.
 
 ## Troubleshooting
 
@@ -236,6 +234,8 @@ Files are in `docs/postman/`:
 | Build log: `nest: not found` or `prisma: not found` | The build command is missing `--include=dev`. |
 | Build log: migration error mentioning a lock or `pooler` | The Neon string has pooling on. Copy it again with pooling off. |
 | Log: `Missing environment variables: ...` | Add the variables it names. |
+| Log: `FRONTEND_URL must be one origin or a comma-separated list...` | Fix `FRONTEND_URL`: e.g. `https://site.example.com`, no path and no trailing text. |
+| The frontend's browser console says "blocked by CORS policy" | Its address isn't in `FRONTEND_URL` exactly (check `http` vs `https`, `www.`, the port). |
 | Log: `JWT_SECRET must be at least 32 characters` or `TWO_FACTOR_ENCRYPTION_KEY must be 64 hex characters` | Generate it again (step 2). |
 | Register answers 503 "The email could not be sent" | Resend refused the email: the domain isn't verified, `EMAIL_FROM` isn't on it, or the API key is wrong. See section 0. |
 | Photo or document upload answers 503 | `CLOUDINARY_URL` is missing or wrong. |
