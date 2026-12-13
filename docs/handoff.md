@@ -20,12 +20,13 @@
 | Final ERD (20 tables) | Done, `KayaHomes_ERD_Final.drawio` |
 | **Phase 1: Database** (schema, first migration with CHECK constraints, seed, PrismaService) | **Done, merged into `main`** (PR #1) |
 | **Phase 2: Auth** (register, email OTP, login/JWT, guards and roles, admin 2FA with backup codes, rate limits, tests) | **Done, merged into `main`** (PR #2) |
-| **Phases 3–6** (properties, admin, consumer features, exception filter, Swagger) | **Done on `feature/phase-3-to-6`, reviewed and fixed, not merged yet.** 68 unit tests and 120 end-to-end tests pass |
-| Phase 6 leftovers: Postman collection, deployment to Render + Neon | Not started |
+| **Phases 3–6** (properties, admin, consumer features, exception filter, Swagger) | **Done, merged into `main`** (PR #3) |
+| Phase 6 leftovers: Postman collection, deployment prep | **Done on `feature/deploy-and-postman`, not merged yet.** Health check, build scripts, `docs/deploy.md`, `docs/postman/`. 75 unit tests and 125 end-to-end tests pass |
+| Deployment to Render + Neon | Not done yet: Kael follows `docs/deploy.md` |
 | Final document | Not started; the Final instructions PDF hasn't been seen yet |
 | Final deadline | Not announced yet |
 
-**First thing to do:** check that `feature/phase-3-to-6` has been merged into `main`, run `npx prisma migrate deploy` (a second migration, `review_fixes`, was added), then do the Postman collection and the deployment. File uploads need `CLOUDINARY_URL` in `.env`.
+**First thing to do:** check that `feature/deploy-and-postman` has been merged into `main`, then deploy by following `docs/deploy.md` step by step, and run the Postman **Demo story** (`docs/postman/`) against the live URL.
 
 ### 1.1 Known limitations (to mention at the Q&A)
 
@@ -40,7 +41,8 @@ From Phases 3–6:
 - **Search matches words in the title only.** Uploads are limited to 5 MB, and 20 photos a listing.
 - **The partial unique index on open viewings is written by hand in the migration SQL** (Prisma can't express it). Prisma's drift check doesn't try to drop it, but future migrations must keep it.
 - **Swagger request schemas come from the `nest build` plugin:** they appear with `npm run start:dev` and the built server, but not in the Vitest runs.
-- **One older unit test (`mail.service.spec.ts`, "sends the code through Resend") failed now and then** in full runs and passed on every rerun; the cause wasn't found.
+- **The free Render plan sleeps after 15 minutes without traffic** (the next request takes about a minute), so the 3:00 AM job only runs if the service happens to be awake. See `docs/deploy.md`, "Known limits".
+- **CORS isn't configured** (`FRONTEND_URL` isn't read yet): Postman and Swagger work, but a browser frontend on another domain would be blocked.
 
 From Phase 2 (auth):
 - **2FA replay protection is kept in memory.** A 2FA code that was already used is refused, but that memory resets when the server restarts and isn't shared between several server instances. We chose this over a new database column.
@@ -49,7 +51,7 @@ From Phase 2 (auth):
 - **Sign-up has only the general limit** (100 requests a minute per IP), with no stricter limit of its own.
 - **Sign-up's 409 reveals whether an email is already registered.**
 - **The password rule is a stand-in:** at least 8 characters, at most 72 bytes (bcrypt's limit).
-- **The real client IP behind Render's proxy** (`trust proxy` is set in production) still has to be checked after the Phase 6 deployment.
+- **The real client IP behind Render's proxy:** the app trusts one proxy hop in production (`TRUST_PROXY_HOPS` can change it). It is tested locally (`test/deploy.e2e-spec.ts`) and has to be checked once on Render with the two checks in `docs/deploy.md`, step 6.
 
 ### 1.2 Rules decided during the build and the code review (December 13)
 
