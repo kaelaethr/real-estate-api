@@ -4,10 +4,10 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseIntPipe,
   Post,
   Query,
 } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -31,7 +31,7 @@ export class FavoritesController {
   @Post(':propertyId')
   add(
     @CurrentUser() user: PublicUser,
-    @Param('propertyId', ParseIntPipe) propertyId: number,
+    @Param('propertyId', IdPipe) propertyId: number,
   ) {
     return this.favorites.add(user.id, propertyId);
   }
@@ -40,7 +40,7 @@ export class FavoritesController {
   @HttpCode(204)
   async remove(
     @CurrentUser() user: PublicUser,
-    @Param('propertyId', ParseIntPipe) propertyId: number,
+    @Param('propertyId', IdPipe) propertyId: number,
   ) {
     await this.favorites.remove(user.id, propertyId);
   }

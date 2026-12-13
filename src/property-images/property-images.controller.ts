@@ -3,11 +3,11 @@ import {
   Delete,
   HttpCode,
   Param,
-  ParseIntPipe,
   Post,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -38,7 +38,7 @@ export class PropertyImagesController {
   )
   add(
     @CurrentUser() user: PublicUser,
-    @Param('propertyId', ParseIntPipe) propertyId: number,
+    @Param('propertyId', IdPipe) propertyId: number,
     @UploadedFile() file: Express.Multer.File | undefined,
   ) {
     return this.images.add(user.id, propertyId, file);
@@ -48,8 +48,8 @@ export class PropertyImagesController {
   @HttpCode(204)
   async remove(
     @CurrentUser() user: PublicUser,
-    @Param('propertyId', ParseIntPipe) propertyId: number,
-    @Param('imageId', ParseIntPipe) imageId: number,
+    @Param('propertyId', IdPipe) propertyId: number,
+    @Param('imageId', IdPipe) imageId: number,
   ) {
     await this.images.remove(user.id, propertyId, imageId);
   }

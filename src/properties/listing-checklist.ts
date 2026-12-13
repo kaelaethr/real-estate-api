@@ -1,10 +1,15 @@
 // The submit-for-review checklist (handoff 3.2). A listing can go from
 // DRAFT to PENDING_REVIEW only when this returns no problems.
+import type { Prisma, VerificationStatus } from '../generated/prisma/client.js';
+
 export const MIN_LISTING_PHOTOS = 3;
 
+// An area as stored (Decimal) or as sent (string); null when not filled
+type Area = Prisma.Decimal | string | null;
+
 export interface ChecklistInput {
-  floorArea: unknown;
-  lotArea: unknown;
+  floorArea: Area;
+  lotArea: Area;
   bedrooms: number | null;
   bathrooms: number | null;
   propertyType: {
@@ -13,7 +18,7 @@ export interface ChecklistInput {
     requiresRooms: boolean;
   };
   photoCount: number;
-  professionalStatus: string; // VerificationStatus
+  professionalStatus: VerificationStatus;
 }
 
 export function listingChecklistProblems(listing: ChecklistInput): string[] {

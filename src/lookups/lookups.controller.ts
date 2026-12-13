@@ -1,12 +1,5 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  ParseIntPipe,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -54,7 +47,7 @@ export class LookupsController {
   @Roles(Role.ADMIN)
   @Patch('property-types/:id')
   updatePropertyType(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdatePropertyTypeDto,
   ) {
     return this.lookups.updatePropertyType(id, dto);

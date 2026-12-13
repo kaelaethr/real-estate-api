@@ -5,5 +5,6 @@ import { ProfessionalsService } from './professionals.service.js';
 @Module({
   controllers: [ProfessionalsController],
   providers: [ProfessionalsService],
+  exports: [ProfessionalsService], // for the daily retention job
 })
 export class ProfessionalsModule {}

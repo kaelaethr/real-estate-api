@@ -3,10 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { pageArgs, pageResult } from '../common/dto/pagination.dto.js';
+import { paginate } from '../common/dto/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { publicListing } from '../properties/properties.service.js';
+import { publicListing } from '../properties/listing-queries.js';
 import type { InquiriesQueryDto, InquiryStatusDto } from './dto/inquiry.dto.js';
 
 const inquirySelect = {
@@ -16,7 +16,8 @@ const inquirySelect = {
   createdAt: true,
   updatedAt: true,
   property: { select: { id: true, title: true } },
-  // The consumer's email lets the professional reply; phones stay private
+  // The consumer's email lets the professional reply (a team decision);
+  // phone numbers stay private until a viewing is confirmed
   user: { select: { id: true, fullName: true, email: true } },
 } satisfies Prisma.InquirySelect;
 
@@ -24,7 +25,7 @@ const inquirySelect = {
 export class InquiriesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Consumers ask about public (ACTIVE) listings only
+  // Consumers ask about public listings only
   async create(userId: number, propertyId: number, message: string) {
     const listing = await this.prisma.property.findFirst({
       where: { id: propertyId, ...publicListing },
@@ -67,23 +68,21 @@ export class InquiriesService {
     });
   }
 
-  private async list(
-    where: Prisma.InquiryWhereInput,
-    query: InquiriesQueryDto,
-  ) {
+  private list(where: Prisma.InquiryWhereInput, query: InquiriesQueryDto) {
     const filter = {
       ...where,
       ...(query.status && { inquiryStatus: query.status }),
     };
-    const [data, total] = await this.prisma.$transaction([
-      this.prisma.inquiry.findMany({
-        where: filter,
-        orderBy: { createdAt: 'desc' },
-        select: inquirySelect,
-        ...pageArgs(query),
-      }),
-      this.prisma.inquiry.count({ where: filter }),
-    ]);
-    return pageResult(data, total, query);
+    return paginate(
+      query,
+      (page) =>
+        this.prisma.inquiry.findMany({
+          where: filter,
+          orderBy: { createdAt: 'desc' },
+          select: inquirySelect,
+          ...page,
+        }),
+      () => this.prisma.inquiry.count({ where: filter }),
+    );
   }
 }

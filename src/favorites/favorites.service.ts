@@ -4,15 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  pageArgs,
-  pageResult,
+  paginate,
   type PaginationQueryDto,
 } from '../common/dto/pagination.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   propertySelect,
   publicListing,
-} from '../properties/properties.service.js';
+} from '../properties/listing-queries.js';
 
 @Injectable()
 export class FavoritesService {
@@ -20,21 +19,22 @@ export class FavoritesService {
 
   // A favorite whose listing later closes stays in the list, showing its
   // new status, so the consumer can see it was sold or rented
-  async list(userId: number, query: PaginationQueryDto) {
+  list(userId: number, query: PaginationQueryDto) {
     const where = { userId };
-    const [data, total] = await this.prisma.$transaction([
-      this.prisma.favorite.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true, property: { select: propertySelect } },
-        ...pageArgs(query),
-      }),
-      this.prisma.favorite.count({ where }),
-    ]);
-    return pageResult(data, total, query);
+    return paginate(
+      query,
+      (page) =>
+        this.prisma.favorite.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true, property: { select: propertySelect } },
+          ...page,
+        }),
+      () => this.prisma.favorite.count({ where }),
+    );
   }
 
-  // Only public (ACTIVE) listings can be saved
+  // Only public listings can be saved
   async add(userId: number, propertyId: number) {
     const listing = await this.prisma.property.findFirst({
       where: { id: propertyId, ...publicListing },

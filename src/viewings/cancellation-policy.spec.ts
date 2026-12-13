@@ -34,10 +34,23 @@ describe('cancellationPenalty', () => {
   });
 
   it('counts a professional’s grace hour from the confirmation', () => {
+    // Booked at 0, confirmed at 20, viewing at 30
     const confirmed = at(20);
-    expect(cancellationPenalty(at(20.5), at(22), confirmed)).toBeNull();
-    expect(cancellationPenalty(at(21.5), at(22), confirmed)).toMatchObject({
+    expect(cancellationPenalty(at(20.5), at(30), confirmed)).toBeNull();
+    expect(cancellationPenalty(at(21.5), at(30), confirmed)).toEqual({
+      reason: 'LATE_CANCEL',
+      points: 1,
+    });
+  });
+
+  it('never lets the grace hour cover a last-minute cancellation', () => {
+    // A professional confirms 30 minutes before and cancels 10 minutes before
+    const confirmed = at(21.5);
+    expect(cancellationPenalty(at(21.83), at(22), confirmed)).toEqual({
+      reason: 'LAST_MINUTE_CANCEL',
       points: 2,
     });
+    // ...while the grace hour still applies further ahead
+    expect(cancellationPenalty(at(21.83), at(30), confirmed)).toBeNull();
   });
 });

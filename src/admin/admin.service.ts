@@ -1,17 +1,18 @@
 import {
   BadRequestException,
   ForbiddenException,
+  GoneException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { pageArgs, pageResult } from '../common/dto/pagination.dto.js';
+import { paginate } from '../common/dto/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { documentSelect } from '../professionals/professionals.service.js';
-import {
-  propertySelect,
-  PropertiesService,
-} from '../properties/properties.service.js';
+import { propertySelect } from '../properties/listing-queries.js';
+import { ListingStatusCode } from '../properties/listing-status.js';
+import { PropertiesService } from '../properties/properties.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { StrikesService } from '../strikes/strikes.service.js';
 import { publicUserSelect } from '../users/public-user.js';
@@ -32,15 +33,29 @@ const professionalSelect = {
   phone: true,
   verificationStatus: true,
   rejectionReason: true,
+  reviewedById: true,
+  reviewedAt: true,
   createdAt: true,
   user: { select: { id: true, fullName: true, email: true } },
   documents: { select: documentSelect, orderBy: { createdAt: 'desc' } },
 } satisfies Prisma.ProfessionalProfileSelect;
 
+const adminUserSelect = {
+  ...publicUserSelect,
+  bookingBannedUntil: true,
+  suspendedUntil: true,
+  accountStatusChangedById: true,
+  accountStatusChangedAt: true,
+} satisfies Prisma.UserSelect;
+
 // Everything admins do. Every route is admin-only (see the controller), and
-// every review records who did it (reviewed_by, issued_by, waived_by).
+// every decision records which admin made it and when: documents and
+// professionals (reviewed_by), listings (reviewed_by), account status
+// (account_status_changed_by), strikes (issued_by, waived_by).
 @Injectable()
 export class AdminService {
+  private readonly logger = new Logger(AdminService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly properties: PropertiesService,
@@ -50,18 +65,19 @@ export class AdminService {
 
   // ---------- Professionals and their documents ----------
 
-  async professionals(query: ProfessionalsQueryDto) {
+  professionals(query: ProfessionalsQueryDto) {
     const where = query.status ? { verificationStatus: query.status } : {};
-    const [data, total] = await this.prisma.$transaction([
-      this.prisma.professionalProfile.findMany({
-        where,
-        orderBy: { createdAt: 'asc' }, // oldest first: a review queue
-        select: professionalSelect,
-        ...pageArgs(query),
-      }),
-      this.prisma.professionalProfile.count({ where }),
-    ]);
-    return pageResult(data, total, query);
+    return paginate(
+      query,
+      (page) =>
+        this.prisma.professionalProfile.findMany({
+          where,
+          orderBy: { createdAt: 'asc' }, // oldest first: a review queue
+          select: professionalSelect,
+          ...page,
+        }),
+      () => this.prisma.professionalProfile.count({ where }),
+    );
   }
 
   async professional(id: number) {
@@ -73,12 +89,18 @@ export class AdminService {
     return profile;
   }
 
-  // A download link that works for 5 minutes; the file has no public URL
-  async documentFile(id: number) {
+  // A download link that works for 5 minutes; the file has no public URL.
+  // Every opening is logged with the admin's id (sensitive data, RA 10173).
+  async documentFile(adminId: number, id: number) {
     const document = await this.prisma.verificationDocument.findUnique({
       where: { id },
     });
     if (!document) throw new NotFoundException('Document not found.');
+    if (!document.fileUrl)
+      throw new GoneException(
+        'This file was deleted under the retention rule.',
+      );
+    this.logger.log(`Admin ${adminId} opened verification document ${id}`);
     return this.storage.documentDownloadLink(document.fileUrl);
   }
 
@@ -99,8 +121,9 @@ export class AdminService {
     });
   }
 
-  // VERIFIED needs a verified PRC ID and a verified government ID
-  async reviewProfessional(id: number, dto: ReviewDto) {
+  // VERIFIED needs a verified PRC ID and a verified government ID. This is
+  // the "final decision" the 30-day document retention rule counts from.
+  async reviewProfessional(adminId: number, id: number, dto: ReviewDto) {
     const profile = await this.professional(id);
     if (dto.status === 'VERIFIED') {
       const verifiedTypes = new Set(
@@ -118,6 +141,8 @@ export class AdminService {
       data: {
         verificationStatus: dto.status,
         rejectionReason: dto.status === 'REJECTED' ? dto.rejectionReason : null,
+        reviewedById: adminId,
+        reviewedAt: new Date(),
       },
       select: professionalSelect,
     });
@@ -125,87 +150,103 @@ export class AdminService {
 
   // ---------- Listing moderation ----------
 
-  async listings(query: ListingsQueryDto) {
+  listings(query: ListingsQueryDto) {
     const where = {
       typeAndStatus: { listingStatus: { code: query.status.toUpperCase() } },
     };
-    const [data, total] = await this.prisma.$transaction([
-      this.prisma.property.findMany({
-        where,
-        orderBy: { updatedAt: 'asc' },
-        select: propertySelect,
-        ...pageArgs(query),
-      }),
-      this.prisma.property.count({ where }),
-    ]);
-    return pageResult(data, total, query);
+    return paginate(
+      query,
+      (page) =>
+        this.prisma.property.findMany({
+          where,
+          orderBy: { updatedAt: 'asc' },
+          select: { ...propertySelect, reviewedById: true, reviewedAt: true },
+          ...page,
+        }),
+      () => this.prisma.property.count({ where }),
+    );
   }
 
   // PENDING_REVIEW → ACTIVE, if the professional is still verified
-  async approveListing(id: number) {
-    const listing = await this.pendingListing(id);
+  async approveListing(adminId: number, id: number) {
+    const listing = await this.prisma.property.findUnique({
+      where: { id },
+      include: { professional: true },
+    });
+    if (!listing) throw new NotFoundException('Listing not found.');
     if (listing.professional.verificationStatus !== 'VERIFIED')
       throw new BadRequestException(
         "The listing's professional is no longer verified.",
       );
-    return this.properties.setStatus(id, 'ACTIVE', { rejectionReason: null });
+    return this.review(adminId, id, ListingStatusCode.ACTIVE, null);
   }
 
   // PENDING_REVIEW → REJECTED, with the reason shown to the professional
-  async rejectListing(id: number, reason: string) {
-    await this.pendingListing(id);
-    return this.properties.setStatus(id, 'REJECTED', {
-      rejectionReason: reason,
-    });
+  async rejectListing(adminId: number, id: number, reason: string) {
+    if (!(await this.prisma.property.findUnique({ where: { id } })))
+      throw new NotFoundException('Listing not found.');
+    return this.review(adminId, id, ListingStatusCode.REJECTED, reason);
   }
 
-  private async pendingListing(id: number) {
-    const listing = await this.prisma.property.findUnique({
-      where: { id },
-      include: {
-        professional: true,
-        typeAndStatus: { include: { listingStatus: true } },
+  // Conditional on the listing still being PENDING_REVIEW: an approve and a
+  // reject sent at the same moment can't both succeed (the second gets 409)
+  private review(
+    adminId: number,
+    id: number,
+    to: ListingStatusCode,
+    rejectionReason: string | null,
+  ) {
+    return this.properties.moveStatus(
+      id,
+      ListingStatusCode.PENDING_REVIEW,
+      to,
+      {
+        rejectionReason,
+        reviewedById: adminId,
+        reviewedAt: new Date(),
       },
-    });
-    if (!listing) throw new NotFoundException('Listing not found.');
-    if (listing.typeAndStatus.listingStatus.code !== 'PENDING_REVIEW')
-      throw new BadRequestException(
-        'Only listings in PENDING_REVIEW can be reviewed.',
-      );
-    return listing;
+    );
   }
 
   // ---------- Accounts ----------
 
-  async users(query: UsersQueryDto) {
+  users(query: UsersQueryDto) {
     const where: Prisma.UserWhereInput = {
       ...(query.role && { role: query.role }),
       ...(query.accountStatus && { accountStatus: query.accountStatus }),
       ...(query.email && { email: query.email.toLowerCase() }),
     };
-    const [data, total] = await this.prisma.$transaction([
-      this.prisma.user.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        select: { ...publicUserSelect, bookingBannedUntil: true },
-        ...pageArgs(query),
-      }),
-      this.prisma.user.count({ where }),
-    ]);
-    return pageResult(data, total, query);
+    return paginate(
+      query,
+      (page) =>
+        this.prisma.user.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          select: adminUserSelect,
+          ...page,
+        }),
+      () => this.prisma.user.count({ where }),
+    );
   }
 
   // Takes effect on the user's next request, because JwtAuthGuard reloads
-  // the account every time. Admin accounts can't be changed here.
-  async setAccountStatus(id: number, dto: AccountStatusDto) {
+  // the account every time. A suspension by an admin has no end date (it
+  // lasts until an admin lifts it), so any automatic end date is cleared.
+  // Admin accounts can't be changed here.
+  async setAccountStatus(adminId: number, id: number, dto: AccountStatusDto) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('User not found.');
     if (user.role === 'ADMIN')
       throw new ForbiddenException("Admin accounts can't be changed here.");
     return this.prisma.user.update({
       where: { id },
-      data: { accountStatus: dto.accountStatus },
-      select: publicUserSelect,
+      data: {
+        accountStatus: dto.accountStatus,
+        suspendedUntil: null,
+        accountStatusChangedById: adminId,
+        accountStatusChangedAt: new Date(),
+      },
+      select: adminUserSelect,
     });
   }
 

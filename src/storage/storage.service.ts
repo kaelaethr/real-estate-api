@@ -64,26 +64,30 @@ export class StorageService {
     return { url, expiresAt: new Date(expiresAt * 1000) };
   }
 
-  // Best effort: a file left behind in storage is logged, not an error
-  async deleteListingImage(url: string): Promise<void> {
+  // Best effort: a file left behind in storage is logged, not an error.
+  // Both return whether the file is gone (deleted, or already missing), so
+  // the retention job only records a deletion that really happened.
+  async deleteListingImage(url: string): Promise<boolean> {
     const publicId = url.match(/\/upload\/(?:v\d+\/)?(.+)\.[a-z0-9]+$/i)?.[1];
-    if (!publicId) return;
-    await this.destroy(publicId, 'upload');
+    if (!publicId) return false;
+    return this.destroy(publicId, 'upload');
   }
 
-  async deleteDocument(reference: string): Promise<void> {
-    await this.destroy(
+  async deleteDocument(reference: string): Promise<boolean> {
+    return this.destroy(
       reference.slice(0, reference.lastIndexOf('.')),
       'private',
     );
   }
 
-  private async destroy(publicId: string, type: string) {
+  private async destroy(publicId: string, type: string): Promise<boolean> {
     try {
       this.ensureConfigured();
-      await cloudinary.uploader.destroy(publicId, { type });
+      const { result } = await cloudinary.uploader.destroy(publicId, { type });
+      return result === 'ok' || result === 'not found';
     } catch (error) {
       this.logger.warn(`Could not delete ${publicId}: ${String(error)}`);
+      return false;
     }
   }
 

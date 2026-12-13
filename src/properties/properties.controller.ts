@@ -5,11 +5,11 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseIntPipe,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
@@ -47,16 +47,13 @@ export class PropertiesController {
   @ApiBearerAuth()
   @Roles(Role.PROFESSIONAL)
   @Get('mine/:id')
-  findMine(
-    @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  findMine(@CurrentUser() user: PublicUser, @Param('id', IdPipe) id: number) {
     return this.properties.findMine(user.id, id);
   }
 
   @Public()
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
+  findOne(@Param('id', IdPipe) id: number) {
     return this.properties.findPublic(id);
   }
 
@@ -72,7 +69,7 @@ export class PropertiesController {
   @Patch(':id')
   update(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdatePropertyDto,
   ) {
     return this.properties.update(user.id, id, dto);
@@ -84,7 +81,7 @@ export class PropertiesController {
   @HttpCode(204)
   async remove(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
   ) {
     await this.properties.remove(user.id, id);
   }
@@ -93,10 +90,7 @@ export class PropertiesController {
   @Roles(Role.PROFESSIONAL)
   @Post(':id/submit')
   @HttpCode(200)
-  submit(
-    @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  submit(@CurrentUser() user: PublicUser, @Param('id', IdPipe) id: number) {
     return this.properties.submit(user.id, id);
   }
 
@@ -106,7 +100,7 @@ export class PropertiesController {
   @HttpCode(200)
   close(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: ClosePropertyDto,
   ) {
     return this.properties.close(user.id, id, dto);

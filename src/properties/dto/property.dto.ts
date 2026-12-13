@@ -15,6 +15,8 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto.js';
 import { trim } from '../../common/dto/transforms.js';
+import { IsId } from '../../common/pipes/id.pipe.js';
+import { ListingStatusCode } from '../listing-status.js';
 
 // Money and areas are Decimals, never floats: they are taken as strings such
 // as "4500000.00" (a JSON number is turned into its string first) and
@@ -41,13 +43,13 @@ export class CreatePropertyDto {
   })
   price!: string;
 
-  @IsInt()
+  @IsId()
   propertyTypeId!: number;
 
-  @IsInt()
+  @IsId()
   listingTypeId!: number;
 
-  @IsInt()
+  @IsId()
   barangayId!: number;
 
   @IsOptional()
@@ -91,7 +93,11 @@ export class CreatePropertyDto {
 
 export class UpdatePropertyDto extends PartialType(CreatePropertyDto) {}
 
-export const CLOSING_STATUSES = ['SOLD', 'RENTED', 'INACTIVE'] as const;
+export const CLOSING_STATUSES = [
+  ListingStatusCode.SOLD,
+  ListingStatusCode.RENTED,
+  ListingStatusCode.INACTIVE,
+] as const;
 
 export class ClosePropertyDto {
   @IsIn(CLOSING_STATUSES, {
@@ -120,17 +126,17 @@ export class SearchPropertiesDto extends PaginationQueryDto {
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
+  @IsId()
   provinceId?: number;
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
+  @IsId()
   cityId?: number;
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
+  @IsId()
   barangayId?: number;
 
   @IsOptional()

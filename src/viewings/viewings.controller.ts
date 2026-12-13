@@ -4,10 +4,10 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseIntPipe,
   Post,
   Query,
 } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -30,7 +30,7 @@ export class ViewingsController {
   @Post('properties/:id/viewings')
   book(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) propertyId: number,
+    @Param('id', IdPipe) propertyId: number,
     @Body() dto: BookViewingDto,
   ) {
     return this.viewings.book(user, propertyId, dto);
@@ -51,10 +51,7 @@ export class ViewingsController {
   @Roles(Role.PROFESSIONAL)
   @Post('viewings/:id/confirm')
   @HttpCode(200)
-  confirm(
-    @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  confirm(@CurrentUser() user: PublicUser, @Param('id', IdPipe) id: number) {
     return this.viewings.confirm(user.id, id);
   }
 
@@ -63,7 +60,7 @@ export class ViewingsController {
   @HttpCode(200)
   decline(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: CancelViewingDto,
   ) {
     return this.viewings.decline(user.id, id, dto.reason);
@@ -72,20 +69,14 @@ export class ViewingsController {
   @Roles(Role.PROFESSIONAL)
   @Post('viewings/:id/complete')
   @HttpCode(200)
-  complete(
-    @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  complete(@CurrentUser() user: PublicUser, @Param('id', IdPipe) id: number) {
     return this.viewings.complete(user.id, id);
   }
 
   @Roles(Role.PROFESSIONAL)
   @Post('viewings/:id/no-show')
   @HttpCode(200)
-  noShow(
-    @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  noShow(@CurrentUser() user: PublicUser, @Param('id', IdPipe) id: number) {
     return this.viewings.noShow(user.id, id);
   }
 
@@ -96,7 +87,7 @@ export class ViewingsController {
   @HttpCode(200)
   cancel(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: CancelViewingDto,
   ) {
     return this.viewings.cancel(user, id, dto.reason);

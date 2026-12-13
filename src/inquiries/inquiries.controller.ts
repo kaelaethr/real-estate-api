@@ -3,11 +3,11 @@ import {
   Controller,
   Get,
   Param,
-  ParseIntPipe,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -30,7 +30,7 @@ export class InquiriesController {
   @Post('properties/:id/inquiries')
   create(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) propertyId: number,
+    @Param('id', IdPipe) propertyId: number,
     @Body() dto: CreateInquiryDto,
   ) {
     return this.inquiries.create(user.id, propertyId, dto.message);
@@ -52,7 +52,7 @@ export class InquiriesController {
   @Patch('inquiries/:id/status')
   setStatus(
     @CurrentUser() user: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: InquiryStatusDto,
   ) {
     return this.inquiries.setStatus(user.id, id, dto);

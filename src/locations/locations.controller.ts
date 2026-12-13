@@ -1,4 +1,5 @@
-import { Controller, Get, Param, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Param } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator.js';
 import { LocationsService } from './locations.service.js';
@@ -17,12 +18,12 @@ export class LocationsController {
   }
 
   @Get('provinces/:id/cities')
-  cities(@Param('id', ParseIntPipe) provinceId: number) {
+  cities(@Param('id', IdPipe) provinceId: number) {
     return this.locations.cities(provinceId);
   }
 
   @Get('cities/:id/barangays')
-  barangays(@Param('id', ParseIntPipe) cityId: number) {
+  barangays(@Param('id', IdPipe) cityId: number) {
     return this.locations.barangays(cityId);
   }
 }

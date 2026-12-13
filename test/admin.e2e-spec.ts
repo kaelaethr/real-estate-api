@@ -1,3 +1,4 @@
+import { MaintenanceService } from './../src/maintenance/maintenance.service.js';
 import { createTestApp, JPEG, PDF, type TestAccount } from './helpers.js';
 
 describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', () => {
@@ -86,7 +87,11 @@ describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', (
       .set(t.auth(admin))
       .send({ status: 'VERIFIED' })
       .expect(200);
-    expect(verified.body.verificationStatus).toBe('VERIFIED');
+    expect(verified.body).toMatchObject({
+      verificationStatus: 'VERIFIED',
+      reviewedById: admin.id,
+    });
+    expect(verified.body.reviewedAt).toBeTruthy();
     const reviewed = await t.prisma.verificationDocument.findUniqueOrThrow({
       where: { id: prc.body.id },
     });
@@ -95,16 +100,17 @@ describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', (
     await upload('PRC_ID', PDF, 'prc2.pdf').expect(409);
   });
 
-  it('approves and rejects listings in review', async () => {
+  it('approves and rejects listings in review, recording the admin', async () => {
+    const lister = await t.verifiedPro('lister');
     const pending = await t.prisma.listingStatus.findUniqueOrThrow({
       where: { code: 'PENDING_REVIEW' },
     });
     const ids: number[] = [];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const res = await t
         .http()
         .post('/api/properties')
-        .set(t.auth(pro))
+        .set(t.auth(lister))
         .send(await t.listingBody())
         .expect(201);
       await t.prisma.property.update({
@@ -129,11 +135,17 @@ describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', (
       .set(t.auth(admin))
       .expect(200);
     expect(approved.body.typeAndStatus.listingStatus.code).toBe('ACTIVE');
+    const record = await t.prisma.property.findUniqueOrThrow({
+      where: { id: ids[0] },
+    });
+    expect(record.reviewedById).toBe(admin.id);
+    expect(record.reviewedAt).toBeTruthy();
+    // No longer PENDING_REVIEW
     await t
       .http()
       .post(`/api/admin/properties/${ids[0]}/approve`)
       .set(t.auth(admin))
-      .expect(400);
+      .expect(409);
 
     const rejected = await t
       .http()
@@ -145,9 +157,24 @@ describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', (
       rejectionReason: 'Photos do not match the description.',
       typeAndStatus: { listingStatus: { code: 'REJECTED' } },
     });
+
+    // An approve and a reject at the same moment: only one wins
+    const results = await Promise.all([
+      t
+        .http()
+        .post(`/api/admin/properties/${ids[2]}/approve`)
+        .set(t.auth(admin)),
+      t
+        .http()
+        .post(`/api/admin/properties/${ids[2]}/reject`)
+        .set(t.auth(admin))
+        .send({ reason: 'Rejected at the same moment.' }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 
   it('suspending an account blocks it at once; admins are protected', async () => {
+    const consumer = await t.account('suspendme');
     await t.http().get('/api/auth/me').set(t.auth(consumer)).expect(200);
     await t
       .http()
@@ -156,6 +183,11 @@ describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', (
       .send({ accountStatus: 'SUSPENDED' })
       .expect(200);
     await t.http().get('/api/auth/me').set(t.auth(consumer)).expect(403);
+    const changed = await t.prisma.user.findUniqueOrThrow({
+      where: { id: consumer.id },
+    });
+    expect(changed.accountStatusChangedById).toBe(admin.id);
+    expect(changed.accountStatusChangedAt).toBeTruthy();
     await t
       .http()
       .patch(`/api/admin/users/${consumer.id}/status`)
@@ -171,6 +203,7 @@ describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', (
   });
 
   it('issues manual strikes, bans at 3 points, and a waive lifts the ban', async () => {
+    const consumer = await t.account('striked');
     const issue = (points: number) =>
       t
         .http()
@@ -218,5 +251,124 @@ describe('Admin: professionals, documents, listings, accounts, strikes (e2e)', (
       .set(t.auth(admin))
       .expect(200);
     expect(list.body.total).toBe(2);
+  });
+
+  it('a professional: warning at 3, 30-day suspension at 5 that ends by itself, verification lost at 7', async () => {
+    const strikedPro = await t.verifiedPro('strikedpro');
+    const issue = (points: number) =>
+      t
+        .http()
+        .post('/api/admin/strikes')
+        .set(t.auth(admin))
+        .send({ userId: strikedPro.id, reason: 'FAKE_LISTING', points })
+        .expect(201);
+
+    await issue(2);
+    await issue(1);
+    const warned = await t
+      .http()
+      .get('/api/strikes/mine')
+      .set(t.auth(strikedPro))
+      .expect(200);
+    expect(warned.body.standing).toMatchObject({
+      activePoints: 3,
+      consequence: 'warning',
+    });
+    expect(warned.body.standing.message).toMatch(/^Warning/);
+
+    const suspended = await issue(2);
+    expect(suspended.body.consequence).toBe('suspended');
+    let user = await t.prisma.user.findUniqueOrThrow({
+      where: { id: strikedPro.id },
+    });
+    expect(user.accountStatus).toBe('SUSPENDED');
+    const days = (user.suspendedUntil!.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThanOrEqual(30);
+    const blocked = await t
+      .http()
+      .get('/api/auth/me')
+      .set(t.auth(strikedPro))
+      .expect(403);
+    expect(blocked.body.message).toMatch(/suspended until/);
+
+    // 30 days later (moved back in time here), the next request lets them in
+    await t.prisma.user.update({
+      where: { id: strikedPro.id },
+      data: { suspendedUntil: new Date(Date.now() - 1000) },
+    });
+    await t.http().get('/api/auth/me').set(t.auth(strikedPro)).expect(200);
+    user = await t.prisma.user.findUniqueOrThrow({
+      where: { id: strikedPro.id },
+    });
+    expect(user).toMatchObject({
+      accountStatus: 'ACTIVE',
+      suspendedUntil: null,
+    });
+
+    const removed = await issue(2);
+    expect(removed.body).toMatchObject({
+      activePoints: 7,
+      consequence: 'verification-removed',
+    });
+    const profile = await t.prisma.professionalProfile.findUniqueOrThrow({
+      where: { userId: strikedPro.id },
+    });
+    expect(profile.verificationStatus).toBe('REJECTED');
+  });
+
+  it('deletes ID document files 30 days after the final decision', async () => {
+    const owner = await t.account('retention', 'PROFESSIONAL');
+    const doc = await t
+      .http()
+      .post('/api/professionals/me/documents')
+      .set(t.auth(owner))
+      .field('documentType', 'PRC_ID')
+      .attach('file', PDF, 'prc.pdf')
+      .expect(201);
+    // Uploaded 40 days ago, before the decision (a document uploaded after
+    // a decision belongs to a new review and is kept)
+    await t.prisma.verificationDocument.update({
+      where: { id: doc.body.id },
+      data: { createdAt: new Date(Date.now() - 40 * 86_400_000) },
+    });
+    const profile = await t.prisma.professionalProfile.update({
+      where: { userId: owner.id },
+      data: {
+        verificationStatus: 'REJECTED',
+        rejectionReason: 'Blurry ID photo.',
+        reviewedById: admin.id,
+        reviewedAt: new Date(Date.now() - 29 * 86_400_000),
+      },
+    });
+    const maintenance = t.app.get(MaintenanceService);
+
+    // 29 days after the decision: kept
+    await maintenance.runDaily();
+    expect(
+      (
+        await t.prisma.verificationDocument.findUniqueOrThrow({
+          where: { id: doc.body.id },
+        })
+      ).fileUrl,
+    ).not.toBeNull();
+
+    // 31 days after: the file is deleted, the record of the review stays
+    await t.prisma.professionalProfile.update({
+      where: { id: profile.id },
+      data: { reviewedAt: new Date(Date.now() - 31 * 86_400_000) },
+    });
+    const results = await maintenance.runDaily();
+    expect(results.deletedDocumentFiles).toBeGreaterThanOrEqual(1);
+    const after = await t.prisma.verificationDocument.findUniqueOrThrow({
+      where: { id: doc.body.id },
+    });
+    expect(after.fileUrl).toBeNull();
+    expect(after.fileDeletedAt).toBeTruthy();
+    await t
+      .http()
+      .get(`/api/admin/documents/${doc.body.id}/file`)
+      .set(t.auth(admin))
+      .expect(410);
   });
 });

@@ -209,6 +209,59 @@ describe('Lookups, locations, properties and images (e2e)', () => {
     });
   });
 
+  describe('ownership', () => {
+    it("another professional can't change, delete, close or add photos to a listing", async () => {
+      const draft = await t
+        .http()
+        .post('/api/properties')
+        .set(t.auth(pro))
+        .send(await t.listingBody())
+        .expect(201);
+      const image = await t
+        .http()
+        .post(`/api/properties/${draft.body.id}/images`)
+        .set(t.auth(pro))
+        .attach('file', JPEG, 'photo.jpg')
+        .expect(201);
+      const active = await t.activeListing(pro);
+      const stranger = unverified; // a different professional
+
+      await t
+        .http()
+        .patch(`/api/properties/${draft.body.id}`)
+        .set(t.auth(stranger))
+        .send({ title: 'Not my listing at all' })
+        .expect(403);
+      await t
+        .http()
+        .delete(`/api/properties/${draft.body.id}`)
+        .set(t.auth(stranger))
+        .expect(403);
+      await t
+        .http()
+        .post(`/api/properties/${draft.body.id}/submit`)
+        .set(t.auth(stranger))
+        .expect(403);
+      await t
+        .http()
+        .post(`/api/properties/${active}/close`)
+        .set(t.auth(stranger))
+        .send({ status: 'INACTIVE' })
+        .expect(403);
+      await t
+        .http()
+        .post(`/api/properties/${draft.body.id}/images`)
+        .set(t.auth(stranger))
+        .attach('file', JPEG, 'photo.jpg')
+        .expect(403);
+      await t
+        .http()
+        .delete(`/api/properties/${draft.body.id}/images/${image.body.id}`)
+        .set(t.auth(stranger))
+        .expect(403);
+    });
+  });
+
   describe('search', () => {
     it('shows only ACTIVE listings, with filters and pagination', async () => {
       const active = await t.activeListing(pro);

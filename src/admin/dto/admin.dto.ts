@@ -4,7 +4,6 @@ import {
   IsEmail,
   IsEnum,
   IsIn,
-  IsInt,
   IsOptional,
   IsString,
   Length,
@@ -13,6 +12,8 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto.js';
 import { trim } from '../../common/dto/transforms.js';
+import { IsId } from '../../common/pipes/id.pipe.js';
+import { ListingStatusCode } from '../../properties/listing-status.js';
 import {
   AccountStatus,
   Role,
@@ -33,13 +34,6 @@ export class ReviewDto {
   rejectionReason?: string;
 }
 
-export class ReasonDto {
-  @Transform(trim)
-  @IsString()
-  @Length(5, 500)
-  reason!: string;
-}
-
 export class AccountStatusDto {
   @IsEnum(AccountStatus)
   accountStatus!: AccountStatus;
@@ -49,7 +43,7 @@ export class AccountStatusDto {
 export const MANUAL_STRIKE_REASONS = ['FAKE_LISTING', 'MISCONDUCT'] as const;
 
 export class IssueStrikeDto {
-  @IsInt()
+  @IsId()
   userId!: number;
 
   @IsIn(MANUAL_STRIKE_REASONS, {
@@ -70,7 +64,7 @@ export class ProfessionalsQueryDto extends PaginationQueryDto {
 export class ListingsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
-  status: string = 'PENDING_REVIEW';
+  status: string = ListingStatusCode.PENDING_REVIEW;
 }
 
 export class UsersQueryDto extends PaginationQueryDto {
@@ -92,7 +86,7 @@ export class UsersQueryDto extends PaginationQueryDto {
 export class StrikesQueryDto extends PaginationQueryDto {
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
+  @IsId()
   userId?: number;
 
   // ?disputed=true: disputed strikes still waiting for a decision

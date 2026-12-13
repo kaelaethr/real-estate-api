@@ -7,5 +7,6 @@ import { ViewingsService } from './viewings.service.js';
   imports: [StrikesModule],
   controllers: [ViewingsController],
   providers: [ViewingsService],
+  exports: [ViewingsService],
 })
 export class ViewingsModule {}

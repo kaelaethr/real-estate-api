@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Prisma } from '../../generated/prisma/client.js';
+import { postgresCode } from '../db-errors.js';
 
 // One error format for every error (CLAUDE.md conventions):
 //   { statusCode, error, message, ...extra fields, path, timestamp }
@@ -69,17 +70,22 @@ export class AllExceptionsFilter implements ExceptionFilter {
         case 'P2025':
           return { status: 404, body: { message: 'Not found.' } };
       }
+      // Some constraint errors only carry the Postgres code, passed on by
+      // the pg driver adapter (e.g. CHECK constraints, partial unique indexes)
+      switch (postgresCode(exception)) {
+        case '23505': // unique_violation
+          return conflict('A record with this value already exists.');
+        case '23503': // foreign_key_violation
+          return conflict(
+            'This record is linked to another one that is missing or still in use.',
+          );
+        case '23514': // check_violation, e.g. price > 0 (the DTOs check first)
+          return {
+            status: 400,
+            body: { message: 'A value is outside what is allowed.' },
+          };
+      }
     }
-    // CHECK constraints in the migration (e.g. price > 0) are the last line
-    // of defence behind the DTOs
-    if (
-      exception instanceof Error &&
-      /violates check constraint/i.test(exception.message)
-    )
-      return {
-        status: 400,
-        body: { message: 'A value is outside what is allowed.' },
-      };
 
     return {
       status: HttpStatus.INTERNAL_SERVER_ERROR,

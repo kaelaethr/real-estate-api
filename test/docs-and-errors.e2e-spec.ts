@@ -38,6 +38,9 @@ describe('Swagger docs and the error format (e2e)', () => {
       [await t.http().get('/api/auth/me'), 401],
       [await t.http().get('/api/properties/not-a-number'), 400],
       [await t.http().get('/api/properties/999999999'), 404],
+      // Too big for an INTEGER id: 400, not a database error (500)
+      [await t.http().get('/api/properties/99999999999'), 400],
+      [await t.http().get('/api/properties/0'), 400],
       [await t.http().post('/api/auth/login').send({ email: 'x' }), 400],
     ] as const;
     for (const [res, status] of cases) {
@@ -53,6 +56,7 @@ describe('Swagger docs and the error format (e2e)', () => {
       );
     }
     // Validation errors list every problem
-    expect(Array.isArray(cases[3][0].body.message)).toBe(true);
+    // The login case (last) is a validation error
+    expect(Array.isArray(cases[cases.length - 1][0].body.message)).toBe(true);
   });
 });

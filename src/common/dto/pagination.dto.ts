@@ -30,3 +30,15 @@ export const pageResult = <T>(
   total: number,
   { page, limit }: PaginationQueryDto,
 ) => ({ data, total, page, limit });
+
+// Runs one page of a list and its total count together:
+//   paginate(query, (page) => prisma.x.findMany({ where, ...page }),
+//            () => prisma.x.count({ where }))
+export async function paginate<T>(
+  query: PaginationQueryDto,
+  findPage: (page: { skip: number; take: number }) => Promise<T[]>,
+  count: () => Promise<number>,
+) {
+  const [data, total] = await Promise.all([findPage(pageArgs(query)), count()]);
+  return pageResult(data, total, query);
+}

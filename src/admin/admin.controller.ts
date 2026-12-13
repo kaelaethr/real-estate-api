@@ -4,15 +4,16 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseIntPipe,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
+import { IdPipe } from '../common/pipes/id.pipe.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { Role } from '../generated/prisma/client.js';
+import { ReasonDto } from '../common/dto/reason.dto.js';
 import type { PublicUser } from '../users/public-user.js';
 import { AdminService } from './admin.service.js';
 import {
@@ -20,7 +21,6 @@ import {
   IssueStrikeDto,
   ListingsQueryDto,
   ProfessionalsQueryDto,
-  ReasonDto,
   ReviewDto,
   StrikesQueryDto,
   UsersQueryDto,
@@ -42,27 +42,31 @@ export class AdminController {
   }
 
   @Get('professionals/:id')
-  professional(@Param('id', ParseIntPipe) id: number) {
+  professional(@Param('id', IdPipe) id: number) {
     return this.admin.professional(id);
   }
 
   @Patch('professionals/:id/verification')
   reviewProfessional(
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() admin: PublicUser,
+    @Param('id', IdPipe) id: number,
     @Body() dto: ReviewDto,
   ) {
-    return this.admin.reviewProfessional(id, dto);
+    return this.admin.reviewProfessional(admin.id, id, dto);
   }
 
   @Get('documents/:id/file')
-  documentFile(@Param('id', ParseIntPipe) id: number) {
-    return this.admin.documentFile(id);
+  documentFile(
+    @CurrentUser() admin: PublicUser,
+    @Param('id', IdPipe) id: number,
+  ) {
+    return this.admin.documentFile(admin.id, id);
   }
 
   @Patch('documents/:id')
   reviewDocument(
     @CurrentUser() admin: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: ReviewDto,
   ) {
     return this.admin.reviewDocument(admin.id, id, dto);
@@ -77,14 +81,18 @@ export class AdminController {
 
   @Post('properties/:id/approve')
   @HttpCode(200)
-  approve(@Param('id', ParseIntPipe) id: number) {
-    return this.admin.approveListing(id);
+  approve(@CurrentUser() admin: PublicUser, @Param('id', IdPipe) id: number) {
+    return this.admin.approveListing(admin.id, id);
   }
 
   @Post('properties/:id/reject')
   @HttpCode(200)
-  reject(@Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto) {
-    return this.admin.rejectListing(id, dto.reason);
+  reject(
+    @CurrentUser() admin: PublicUser,
+    @Param('id', IdPipe) id: number,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.admin.rejectListing(admin.id, id, dto.reason);
   }
 
   // ---------- Accounts ----------
@@ -96,10 +104,11 @@ export class AdminController {
 
   @Patch('users/:id/status')
   setAccountStatus(
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() admin: PublicUser,
+    @Param('id', IdPipe) id: number,
     @Body() dto: AccountStatusDto,
   ) {
-    return this.admin.setAccountStatus(id, dto);
+    return this.admin.setAccountStatus(admin.id, id, dto);
   }
 
   // ---------- Strikes ----------
@@ -118,7 +127,7 @@ export class AdminController {
   @HttpCode(200)
   waiveStrike(
     @CurrentUser() admin: PublicUser,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: ReasonDto,
   ) {
     return this.admin.waiveStrike(admin.id, id, dto.reason);

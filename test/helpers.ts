@@ -30,8 +30,12 @@ class FakeStorage extends StorageService {
       expiresAt: new Date(Date.now() + 300_000),
     };
   }
-  override async deleteListingImage() {}
-  override async deleteDocument() {}
+  override async deleteListingImage() {
+    return true;
+  }
+  override async deleteDocument() {
+    return true;
+  }
 }
 
 // Smallest valid files, by their magic numbers
